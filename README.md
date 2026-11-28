@@ -285,7 +285,7 @@ GPU/NPU の診断には `go run -buildvcs=false ./cmd/gpuprobe -duration 10s`、
 - **集中モード** (既定 ON): **集中の間だけ**、対象のアプリ (既定: Teams の `ms-teams.exe` / `Teams.exe`、Outlook の `olk.exe` / `OUTLOOK.EXE`。⚙ で足せる) について、(1) 可視で所有者のいない最上位ウィンドウを**隠す** (既定。タスクバーにも出ない。「最小化」にもできる)、(2) Windows の通知設定のアプリごとのスイッチ (`HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\<AppUserModelID>` の `Enabled`) を **0 にする** (元の値は退避する)。集中中に新しく現れたウィンドウ (新着メール、通話の呼び出しなど) も、1 秒周期で隠す。休憩・一時停止・リセット、区画の非表示、集中モードの OFF で元に戻す。
   - **一時的に表示**: 集中中に Teams を開きたいときは、区画の「一時的に表示」を押すと、その区間の間だけ隠さない (「再び隠す」で戻せる。次の区間では、また隠す)。トレイの「Teams / Outlook の表示を戻す」は、記録の無い (取りこぼした) 対象のウィンドウも表示に戻す。
   - **戻し忘れを防ぐ仕組み**: 隠す・止める前に、隠したウィンドウのハンドルと元の状態、通知の元の値を `config.json` の `pomodoro.hidden` に保存する。戻すのは記録したものだけで、ウィンドウは、いまも同じプロセスのウィンドウで、隠したままのものに限る (相手が再起動してハンドルが使い回されていても、別のウィンドウには触らない)。元の状態 (表示 / 最小化 / 最大化) に戻し、前面には出さない。トレイの「終了」・`/api/close`・ログオフ / シャットダウン (`WM_ENDSESSION`)・アプリの終了で戻す。異常終了・強制終了のあとは、**次の起動の最初の周期**で戻す (集中中なら再び隠す)。
-  - **できないこと**: Windows 全体の「応答不可」の切替 (公式の API が無い)、Teams の在席状況の変更、**着信の呼び出し音を止めること** (Teams / Outlook 側の設定に任せる)、管理者権限で動いているアプリの操作 (無視する)。
+  - **できないこと**: Windows 全体の「応答不可」の切替 (公式の API が無い)、Teams の在席状況の変更、**Teams のメンション付きメッセージの通知を止めること** (新しい Teams は、Windows の設定 > システム > 通知 の一覧に出ず、アプリ別の通知スイッチの対象になっていない。Windows 11 26H2 の 1 台で確認。#71)、**着信の呼び出し音を止めること** (Teams / Outlook 側の設定に任せる)、管理者権限で動いているアプリの操作 (無視する)。
   - **通知の抑止は、実機での確認が必要**: アプリごとの通知スイッチをレジストリで切り替える方法は、Microsoft の公式な文書では確認できていません (コミュニティの文書による)。お使いの Windows / Teams / Outlook で通知が止まるかは、`go run ./cmd/focusprobe` と実機での確認 (`docs/plan-pomodoro.md` の検証) で確かめてください。止まらない場合も、ウィンドウを隠す機能は働きます。対象のアプリの `Notifications\Settings` の子キー (AppUserModelID) は、名前に `teams` / `outlookforwindows` / `outlook` などを含むものを、起動のたびに探します (固定値にしません)。
 - **API**: `POST /api/pomodoro?action=start|pause|resume|skip|reset|reveal|conceal` (応答は最新のスナップショット。今の状態で受け付けられない操作は 409)。設定は `/api/setoption` の `pomoFocus` (1〜180)、`pomoShort` (1〜60)、`pomoLong` (1〜120)、`pomoEvery` (2〜10)、`pomoAuto` / `pomoFocusMode` (`true` / `false`)、`pomoHide` (`hide` / `minimize`)、`pomoTargets` (プロセス名をカンマ区切り。最大 20)。`/api/system` の `Pomodoro` (区画が非表示のときは `null`)。
 
@@ -300,6 +300,10 @@ GPU/NPU の診断には `go run -buildvcs=false ./cmd/gpuprobe -duration 10s`、
 - **実装方式**: Windows 標準の Win32 ICMP API (`iphlpapi.dll` の `IcmpCreateFile` / `IcmpSendEcho` / `IcmpCloseHandle`) を使用しています。外部コマンド（`ping.exe`）のプロセス起動オーバーヘッドがなく、OS 言語（日本語 / 英語）によるパース崩れも起きず、管理者権限不要（非特権）で安全に動作します。
 
 ## 変更履歴
+
+### 未リリース
+
+- **Teams の通知は集中モードで止まらないことを、「できないこと」に明記した** (#71。実装は見送り。調査は `docs/focus-probe-report.md` §4〜4c、`docs/plan-focus-toast.md`)
 
 ### 2.11.1 (2026-11-28)
 
