@@ -104,6 +104,17 @@ Teams / Outlook には触れず、可視の最上位ウィンドウを 1 つ持�
 | 観測 | 結果 |
 |------|------|
 | 集中中の Teams のウィンドウ | `focusprobe` の「集中モードで隠す対象（可視・所有者なし）」が **(なし)**。開始前は `TeamsWebView` が 1 個あったので、**隠れている**（ウィンドウを隠す機能は働く） |
-| 集中中の通知スイッチ | Teams の子キーは**依然として無い**（抑止は Teams に対して何もしていない）。`Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows` は `Enabled=0`（集中が書いた値とみられるが、集中の前の値を見ていないため、**断定できない**）。`Microsoft.Office.OUTLOOK.EXE.15` は `Enabled` の値なし |
+| 集中中の通知スイッチ | Teams の子キーは**依然として無い**（抑止は Teams に対して何もしていない）。`Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows` は `Enabled=0`（**利用者が元から切っていた設定**。集中の書き込みではない。利用者に確認済み。当初「集中が書いた値とみられる」と書いたのは誤り）。`Microsoft.Office.OUTLOOK.EXE.15` は `Enabled` の値なし |
 
 未記録（利用者の確認待ち）: 集中の終了・休憩・一時停止・停止・リセットで、Teams のウィンドウと Outlook の `Enabled` が元に戻るか。
+
+### 4c. 設定アプリの通知一覧と、#71 の実装見送り（2026-11-28）
+
+| 観測 | 結果 |
+|------|------|
+| 設定 > システム > 通知 のアプリ一覧に Teams が出るか | **出ない**（利用者のスクリーンショットで確認。Outlook、Outlook (classic)、Snipping Tool、System Widget などは出る）。Teams の AUMID は `MSTeams_8wekyb3d8bbwe!MSTeams`（`Get-StartApps` で確認） |
+
+- 新しい Teams は、Windows の通知設定（アプリ別スイッチ）の対象になっていない。子キーを作って `Enabled=0` を書いても、効く根拠が無い。**案 A' は成り立たない**
+- 案 B（Windows 全体の「応答不可」）は、公式の API・文書が無く、ウィジェット自身のトレイ通知も止まる可能性があるため採らない
+- トーストが Windows のものか Teams 独自の描画かは、実際のメンション通知で確認していない（送信者がいない）。確定はしていない
+- 利用者の判断で **#71 の実装は見送り**
