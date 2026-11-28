@@ -78,6 +78,15 @@ MSIX のファイル仮想化により、実際のテストデータが `%LOCALA
 - IME 監視、任意の電源モード切替、集中モード。Windows や他アプリへ作用する機能なので、利用者の操作で確認する
 - 更新インストール、アンインストール
 
+#### 更新インストール時に旧版が動作中の場合（Issue #70。計画は `docs/plan-msix-update-shutdown.md`）
+
+`Install-TestMsix.ps1` は、既定では従来どおり `Add-AppxPackage` をフラグなしで呼ぶ。旧版が動作中の場合の挙動を確かめるため、任意のスイッチを 2 つ持つ（同時には指定できない）。
+
+- `-ForceApplicationShutdown`: 動作中のプロセスを強制終了して上書きする（未保存の状態は失われうる）
+- `-DeferRegistrationWhenPackagesAreInUse`: 使用中なら登録を延期し、次の起動で更新する。この実行では導入済みの版は変わらない
+
+アプリは `WM_QUERYENDSESSION` / `WM_ENDSESSION` を受けるたびに、`wParam` / `lParam` を `app.log` に書く。更新の最中にこれが届けば、`ENDSESSION_CLOSEAPP`（`lParam` の bit 0）の有無が分かる。確認項目は計画書のフェーズ 0 の表。**実機での更新結果は、まだ記録していない（未確認）**。
+
 ### Store 製品化前の注意
 
 このパッケージは Win32 を `packagedClassicApp` / `mediumIL` とし、`runFullTrust` を宣言する。AppContainer へ移植したものではない。WebView2 Runtime は従来と同じ前提で、テストパッケージにインストーラーを含めていない。
