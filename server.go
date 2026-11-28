@@ -11,7 +11,6 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -236,11 +235,7 @@ func newServerMux(token string) *http.ServeMux {
 
 	mux.HandleFunc("/api/close", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		go func() {
-			pomodoroShutdown() // 隠した Teams / Outlook と止めた通知を戻してから終わる（以後は隠さない）
-			cleanupTray()
-			os.Exit(0)
-		}()
+		go quitApp()
 	})
 
 	// フロントの初回レイアウト（テーマ・高さ）が済んだ合図。非表示で作ったメインウィンドウを出す。

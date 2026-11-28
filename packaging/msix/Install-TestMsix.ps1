@@ -1,8 +1,17 @@
 #requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess = $true)]
-param([switch]$TrustTestCertificate)
+param(
+    [switch]$TrustTestCertificate,
+    # 旧版が動作中でも上書きする。動作中のプロセスを強制終了する（未保存の状態は失われうる）。
+    [switch]$ForceApplicationShutdown,
+    # 旧版が動作中なら登録を延期し、次の起動で更新する。この実行では導入済みの版は変わらない。
+    [switch]$DeferRegistrationWhenPackagesAreInUse
+)
 
 $ErrorActionPreference = 'Stop'
+if ($ForceApplicationShutdown -and $DeferRegistrationWhenPackagesAreInUse) {
+    throw '-ForceApplicationShutdown and -DeferRegistrationWhenPackagesAreInUse cannot be used together.'
+}
 $info = Get-Content (Join-Path $PSScriptRoot 'package-info.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($info.packageName -ne 'ShuheiKonno.SystemWidget.Test' -or $info.publisher -ne 'CN=widget-go MSIX Test') {
     throw 'Unexpected package identity. This installer accepts the local test package only.'
@@ -51,8 +60,16 @@ if (-not (Test-Path -LiteralPath $trustPath)) {
     }
 }
 if ($PSCmdlet.ShouldProcess($package, 'Install the local MSIX test app for the current Windows user')) {
-    Add-AppxPackage -Path $package
+    $addParams = @{ Path = $package }
+    if ($ForceApplicationShutdown) { $addParams.ForceApplicationShutdown = $true }
+    if ($DeferRegistrationWhenPackagesAreInUse) { $addParams.DeferRegistrationWhenPackagesAreInUse = $true }
+    Add-AppxPackage @addParams
     $installed = Get-AppxPackage -Name $info.packageName
+    if ($DeferRegistrationWhenPackagesAreInUse -and $installed -and $installed.Version -ne $info.version) {
+        # 使用中なら登録が延期され、導入済みの版はまだ旧版のまま。次回の起動で更新される。
+        Write-Output "Registration may be deferred (installed: $($installed.Version), package: $($info.version)). It updates on the next launch; verify the version after launching."
+        return
+    }
     if (-not $installed -or $installed.Version -ne $info.version -or $installed.Publisher -ne $info.publisher) {
         throw 'Installed package verification failed.'
     }
