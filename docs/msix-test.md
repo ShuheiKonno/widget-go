@@ -85,7 +85,20 @@ MSIX のファイル仮想化により、実際のテストデータが `%LOCALA
 - `-ForceApplicationShutdown`: 動作中のプロセスを強制終了して上書きする（未保存の状態は失われうる）
 - `-DeferRegistrationWhenPackagesAreInUse`: 使用中なら登録を延期し、次の起動で更新する。この実行では導入済みの版は変わらない
 
-アプリは `WM_QUERYENDSESSION` / `WM_ENDSESSION` を受けるたびに、`wParam` / `lParam` を `app.log` に書く。更新の最中にこれが届けば、`ENDSESSION_CLOSEAPP`（`lParam` の bit 0）の有無が分かる。確認項目は計画書のフェーズ 0 の表。**実機での更新結果は、まだ記録していない（未確認）**。
+アプリは `WM_QUERYENDSESSION` / `WM_ENDSESSION` を受けるたびに、`wParam` / `lParam` を `app.log` に書く。更新の最中にこれが届けば、`ENDSESSION_CLOSEAPP`（`lParam` の bit 0）の有無が分かる。確認項目は計画書のフェーズ 0 の表。
+
+**実機の結果（2026-11-28。Windows 10.0.26300、テスト版 2.11.1.1 → 2.11.1.2 → 2.11.1.3、ウィンドウ表示中）**
+
+| ケース | 結果 | 旧版への終了要求 |
+|--------|------|------------------|
+| フラグなし | 失敗 `0x80073D02`（203 ms）。ログは「影響を受けるアプリが実行中であるため、パッケージが更新されませんでした」。旧版は無傷で、導入済みの版も変わらない | 届かない（`app.log` に `WM_ENDSESSION` なし） |
+| `-ForceApplicationShutdown` | 成功（約 1 秒）。導入済みの版が新版になり、旧版のプロセスは残らない | **届く**: `WM_QUERYENDSESSION wParam=0x0 lParam=0x1` に続けて `WM_ENDSESSION wParam=0x1 lParam=0x1`（`ENDSESSION_CLOSEAPP`） |
+| `-DeferRegistrationWhenPackagesAreInUse` | 成功扱い。導入済みの版は変わらず、旧版は動き続ける。**旧版を終了して起動し直すと新版になった**（次回起動時に登録） | 届かない |
+
+- 使用中のアプリがあるときにフラグなしの更新が失敗するのは仕様どおりで、アプリ側の不具合ではない
+- 強制更新では、`session.go` の隠しウィンドウに `ENDSESSION_CLOSEAPP` が届く。旧版が `quitApp()` で自分で終了したのか、デプロイ側の `TerminateApplications` が止めたのかは、ログだけでは区別できない
+- **未確認**: トレイ格納中の挙動、Store 経由の更新が何を送るか（公開後にしか試せない）
+- テスト版のトレイが「v2.11.0」と表示するのは、実行ファイルに埋め込んだバージョン（`winres.json`）を読むため。パッケージの版（`AppxManifest` の 2.11.1.x）とは別
 
 ### Store 製品化前の注意
 
