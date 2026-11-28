@@ -17,16 +17,40 @@ const (
 	wmQueryEndSession = 0x0011
 	wmEndSession      = 0x0016
 	wsPopup           = 0x80000000
+
+	// endSessionCloseApp は WM_ENDSESSION の lParam の ENDSESSION_CLOSEAPP。Restart Manager が、置換が要るファイルを
+	// 使っているアプリなどに、終了を求めるときに付ける。ビットマスクなので、等値ではなく & で調べる。
+	endSessionCloseApp = 0x1
 )
+
+// endSessionAction は WM_ENDSESSION への対応を決める（純関数）。
+//   - restore: 集中モードで変えたものを戻す。セッションの終了が確定したとき（wParam != 0）。
+//   - quit: 自分で終了する。更新などによる終了要求（ENDSESSION_CLOSEAPP）が確定したとき。
+//     ログオフ・シャットダウンは OS がプロセスを終わらせるので、自分では終了しない。
+//
+// 出典: https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-endsession
+func endSessionAction(wParam, lParam uintptr) (restore, quit bool) {
+	if wParam == 0 {
+		return false, false
+	}
+	return true, lParam&endSessionCloseApp != 0
+}
 
 var sessionWndProc uintptr // syscall.NewCallback は数に上限があるので、一度だけ作って保持する
 
 func sessionWndProcFunc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	switch msg {
 	case wmQueryEndSession:
+		// MSIX の更新などで、どのメッセージが届くかを実機で確かめるための記録（発生はまれで、害は無い）。
+		appLogf("WM_QUERYENDSESSION wParam=%#x lParam=%#x", wParam, lParam)
 		return 1 // 終了を妨げない
 	case wmEndSession:
-		if wParam != 0 { // 終了が確定した
+		appLogf("WM_ENDSESSION wParam=%#x lParam=%#x", wParam, lParam)
+		restore, quit := endSessionAction(wParam, lParam)
+		if quit {
+			quitApp() // 戻す処理も含む。os.Exit で戻らない
+		}
+		if restore { // 終了が確定した
 			pomodoroShutdown()
 		}
 		return 0
