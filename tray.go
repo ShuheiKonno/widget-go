@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math"
-	"os"
 	"runtime"
 	"sync"
 	"syscall"
@@ -533,11 +532,7 @@ func trayWndProcFunc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		// 取得や通知は時間がかかる／UI スレッドを待つので、トレイのスレッドを塞がないよう go で逃がす。
 		switch wParam & 0xFFFF {
 		case ID_TRAY_EXIT:
-			go func() {
-				pomodoroShutdown() // 隠した Teams / Outlook と止めた通知を戻してから終わる（以後は隠さない）
-				cleanupTray()
-				os.Exit(0)
-			}()
+			go quitApp()
 			return 0
 		case ID_TRAY_POMO_TOGGLE:
 			go pomodoroTrayToggle()
