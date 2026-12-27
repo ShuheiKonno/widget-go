@@ -21,6 +21,7 @@ type rawClaudeUsagePayload struct {
 	Capabilities  []string           `json:"capabilities"`
 	RateLimitTier string             `json:"rateLimitTier"`
 	BillingType   string             `json:"billingType"`
+	RateLimit     *rawRateLimit      `json:"rateLimit"`
 }
 
 type rawClaudeWindow struct {
@@ -165,7 +166,6 @@ func init() {
 		loginURL:    "https://claude.ai/login",
 		script:      authFetcherScript,
 		fetchJS:     "window.__fetchClaudeUsage && window.__fetchClaudeUsage()",
-		intervalJS:  "window.__setUsageInterval && window.__setUsageInterval(%d)",
 		loginPos:    [2]int32{200, 100},
 		enabled:     func(c Settings) bool { return c.ClaudeEnabled },
 		reportError: updateUsageError,
@@ -188,6 +188,7 @@ func bindClaude(aw webview2.WebView) {
 			claudeView.signalDone()
 			return
 		}
+		claudeView.onUsageOK(p.RateLimit)
 		applyUsagePayload(p)
 		claudeView.signalDone()
 	})
@@ -199,10 +200,6 @@ func bindClaude(aw webview2.WebView) {
 		updateUsageError("network_error", msg)
 		claudeView.signalDone()
 	})
-	// バックアップタイマーの間隔(ms)をページ内から問い合わせるための Bind。
-	// 初期化スクリプトはドキュメント生成（再ナビゲーション含む）毎に再実行されるため、
-	// 固定値を埋め込むと再ログイン後に起動時の値へ戻ってしまう。常に最新の設定値を返す。
-	bind("__getUsageIntervalMs", func() int64 {
-		return int64(usagePollInterval() / time.Millisecond)
-	})
+	bind("__postRateLimited", func(retryAfter string) { claudeView.onRateLimited(retryAfter) })
+	bind("__postPageReady", func(ageMs int64) { claudeView.onPageReady(ageMs) })
 }

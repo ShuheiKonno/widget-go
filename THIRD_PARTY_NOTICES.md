@@ -1,6 +1,6 @@
 # 第三者ライセンス表示
 
-確認日: 2026-11-14。対象は現在のgo.modとGo 1.26.11によるWindows/amd64本体ビルドです。
+確認日: 2026-11-14（Goの表示は2026-12-27に1.26.12の原文と照合）。対象は現在のgo.modとGo 1.26.12によるWindows/amd64本体ビルドです。
 
 本プロジェクトのMITライセンスは第三者の著作権表示を置き換えません。この文書は利用するコード・同梱物のライセンス原文と、依存グラフ上のモジュールを収録しています。区分「本体参照なし」は現在の本体ビルドのパッケージ一覧に現れないことを示します。
 
@@ -1194,9 +1194,9 @@ SOFTWARE.
 
 ## Goツールチェーン・標準ライブラリ
 
-Go 1.26.11のruntime・標準ライブラリ由来コードに対応する表示です。各ファイルは利用したGoツールチェーンから転記しています。
+Go 1.26.12のruntime・標準ライブラリ由来コードに対応する表示です。各ファイルは利用したGoツールチェーンから転記しています。
 
-### Go 1.26.11 / LICENSE
+### Go 1.26.12 / LICENSE
 
 ```text
 Copyright 2009 The Go Authors.
@@ -1228,7 +1228,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Go 1.26.11 / PATENTS
+### Go 1.26.12 / PATENTS
 
 ```text
 Additional IP Rights Grant (Patents)
@@ -1257,9 +1257,9 @@ shall terminate as of the date such litigation is filed.
 
 ### 標準ライブラリ内のvendor依存
 
-以下はGo 1.26.11に同梱された版です。go.modで選択した同名モジュールのバージョンとは区別してください。
+以下はGo 1.26.12に同梱された版です。go.modで選択した同名モジュールのバージョンとは区別してください。
 
-#### Go 1.26.11 / vendor/golang.org/x/crypto / LICENSE
+#### Go 1.26.12 / vendor/golang.org/x/crypto / LICENSE
 
 ```text
 Copyright 2009 The Go Authors.
@@ -1291,7 +1291,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-#### Go 1.26.11 / vendor/golang.org/x/crypto / PATENTS
+#### Go 1.26.12 / vendor/golang.org/x/crypto / PATENTS
 
 ```text
 Additional IP Rights Grant (Patents)
@@ -1318,7 +1318,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 ```
 
-#### Go 1.26.11 / vendor/golang.org/x/net / LICENSE
+#### Go 1.26.12 / vendor/golang.org/x/net / LICENSE
 
 ```text
 Copyright 2009 The Go Authors.
@@ -1350,7 +1350,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-#### Go 1.26.11 / vendor/golang.org/x/net / PATENTS
+#### Go 1.26.12 / vendor/golang.org/x/net / PATENTS
 
 ```text
 Additional IP Rights Grant (Patents)
@@ -1377,7 +1377,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 ```
 
-#### Go 1.26.11 / vendor/golang.org/x/sys / LICENSE
+#### Go 1.26.12 / vendor/golang.org/x/sys / LICENSE
 
 ```text
 Copyright 2009 The Go Authors.
@@ -1409,7 +1409,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-#### Go 1.26.11 / vendor/golang.org/x/sys / PATENTS
+#### Go 1.26.12 / vendor/golang.org/x/sys / PATENTS
 
 ```text
 Additional IP Rights Grant (Patents)
@@ -1436,7 +1436,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 ```
 
-#### Go 1.26.11 / vendor/golang.org/x/text / LICENSE
+#### Go 1.26.12 / vendor/golang.org/x/text / LICENSE
 
 ```text
 Copyright 2009 The Go Authors.
@@ -1468,7 +1468,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-#### Go 1.26.11 / vendor/golang.org/x/text / PATENTS
+#### Go 1.26.12 / vendor/golang.org/x/text / PATENTS
 
 ```text
 Additional IP Rights Grant (Patents)

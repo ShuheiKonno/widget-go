@@ -115,7 +115,7 @@ func Enabled() bool { return snapshotConfig().Enabled }
 // RefreshNow は有効なプロバイダーの使用量を今すぐ取得し、障害状況のキャッシュを失効させる。
 // 完了まで最大 15 秒かかるので、UI スレッドやトレイのスレッドから同期で呼ばないこと。
 func RefreshNow() {
-	refreshAllUsage()
+	refreshAllUsage(reasonManual)
 	invalidateStatusCache()
 	notifyChanged()
 }

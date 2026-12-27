@@ -1,6 +1,6 @@
 module widget-go
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/go-ole/go-ole v1.3.0

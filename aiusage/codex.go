@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/jchv/go-webview2"
 )
@@ -14,6 +13,7 @@ type rawCodexUsagePayload struct {
 	Usage       codexUsageResponse `json:"usage"`
 	Email       string             `json:"email"`
 	DisplayName string             `json:"displayName"`
+	RateLimit   *rawRateLimit      `json:"rateLimit"`
 }
 
 func resetCodexSnapshot() {
@@ -35,7 +35,6 @@ func init() {
 		loginURL:    "https://chatgpt.com/auth/login",
 		script:      codexAuthFetcherScript,
 		fetchJS:     "window.__fetchCodexUsage && window.__fetchCodexUsage()",
-		intervalJS:  "window.__setCodexUsageInterval && window.__setCodexUsageInterval(%d)",
 		loginPos:    [2]int32{220, 100},
 		enabled:     func(c Settings) bool { return c.CodexEnabled },
 		reportError: updateCodexUsageError,
@@ -58,6 +57,7 @@ func bindCodex(aw webview2.WebView) {
 			codexView.signalDone()
 			return
 		}
+		codexView.onUsageOK(p.RateLimit)
 		applyCodexUsageIdentity(p.Usage, p.Email, p.DisplayName)
 		codexView.hideLogin()
 		codexView.signalDone()
@@ -70,7 +70,6 @@ func bindCodex(aw webview2.WebView) {
 		updateCodexUsageError("network_error", msg)
 		codexView.signalDone()
 	})
-	bind("__getCodexUsageIntervalMs", func() int64 {
-		return int64(usagePollInterval() / time.Millisecond)
-	})
+	bind("__postCodexRateLimited", func(retryAfter string) { codexView.onRateLimited(retryAfter) })
+	bind("__postCodexPageReady", func(ageMs int64) { codexView.onPageReady(ageMs) })
 }

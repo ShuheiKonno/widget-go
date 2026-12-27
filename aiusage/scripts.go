@@ -1,7 +1,11 @@
 package aiusage
 
 // 補助 WebView のページ内で動く取得スクリプト。ClaudeMonitor (cc10dda) の auth_webview.go /
-// codex_auth_webview.go から、内容を変えずに移植している。
+// codex_auth_webview.go から移植した。
+//
+// 照会は Go 側（authView.refresh）が呼んだときだけ行う。ページ内に定期タイマーを持たず、
+// ページの読み込みが済んだことを __postPageReady / __postCodexPageReady で知らせるだけにする。
+// 照会の間隔・429 の待機・ログイン切れの停止を、Go 側の 1 か所で決めるため（gate.go）。
 
 // timedFetchJS は両プロバイダの取得スクリプトが使う共通ヘルパ。
 //
@@ -25,19 +29,27 @@ const timedFetchJS = `
       throw new Error(label + ' に失敗: ' + String((e && e.message) || e));
     });
   }
+  // 429 の Retry-After。無ければ空文字（待ち時間は Go 側で決める）。
+  function retryAfterOf(r) { return r.headers.get('Retry-After') || ''; }
+  // 読み込みの完了を知らせる。リダイレクトと cookie 反映を待つために 1.5s 遅らせる。
+  // 初期化スクリプトは iframe や途中のページでも走るので、対象サイトの最上位のページに限る。
+  // 渡すのは、このページができてからの経過 ms（前のページへ送った照会を Go 側が見分けるため）。
+  function announceReady(host, name) {
+    if (window !== window.top) return;
+    const born = Date.now();
+    setTimeout(function() {
+      if (location.hostname === host && window[name]) window[name](Date.now() - born);
+    }, 1500);
+  }
 `
 
 // 取得の合計上限: 使用量 8s + bootstrap 4s = 12s
 const authFetcherScript = `
 (function() {` + timedFetchJS + `
-  // explicit は Go から明示的に呼ばれたかどうか。初期化スクリプトはドキュメント生成毎に
-  // 走るので、ナビゲーション途中の about:blank などで定期タイマーが発火することがある。
-  // そこで報告すると直前の正常な値をエラーで上書きしてしまうため、報告は explicit のみ。
-  async function fetchClaudeUsage(explicit) {
+  // Go 側は結果が返るまで待つので、どの経路でも必ず理由を返す（無言で return しない）。
+  async function fetchClaudeUsage() {
     if (location.hostname !== 'claude.ai') {
-      if (explicit) {
-        window.__postFetchError && window.__postFetchError('claude.ai を表示していません (現在: ' + location.hostname + ')');
-      }
+      window.__postFetchError && window.__postFetchError('claude.ai を表示していません (現在: ' + location.hostname + ')');
       return;
     }
     try {
@@ -56,15 +68,20 @@ const authFetcherScript = `
         window.__postLoginRequired && window.__postLoginRequired('Cookie 失効 (status=' + usageR.status + ')');
         return;
       }
+      if (usageR.status === 429) {
+        window.__postRateLimited && window.__postRateLimited(retryAfterOf(usageR));
+        return;
+      }
       if (!usageR.ok) {
         window.__postFetchError && window.__postFetchError('usage fetch failed: status=' + usageR.status);
         return;
       }
       const usage = await usageR.json();
       // ここから先は表示名・プラン等の補助情報。失敗しても使用量は返す。
-      let email = '', display = '', caps = [], tier = '', billing = '';
+      let email = '', display = '', caps = [], tier = '', billing = '', rateLimit = null;
       try {
         const bootR = await timedFetch('/edge-api/bootstrap/' + orgId + '/app_start?statsig_hashing_algorithm=djb2&growthbook_format=sdk&include_system_prompts=false', 'bootstrap API', 4000, {headers});
+        if (bootR.status === 429) rateLimit = {retryAfter: retryAfterOf(bootR)};
         if (bootR.ok) {
           const boot = await bootR.json();
           email = (boot.account && boot.account.email_address) || '';
@@ -107,32 +124,16 @@ const authFetcherScript = `
         displayName: display,
         capabilities: caps,
         rateLimitTier: tier,
-        billingType: billing
+        billingType: billing,
+        rateLimit: rateLimit
       };
       window.__postUsageData && window.__postUsageData(JSON.stringify(payload));
     } catch (e) {
       window.__postFetchError && window.__postFetchError(String((e && e.message) || e));
     }
   }
-  // Go から呼ばれる経路だけ explicit=true。無言で return すると Go 側は 15 秒待って
-  // "fetch timeout" にしかできないので、この経路では必ず理由を返す。
-  window.__fetchClaudeUsage = function() { return fetchClaudeUsage(true); };
-  // ナビゲーション直後はリダイレクトと cookie 反映を待つために 1.5s 遅延
-  setTimeout(function() { fetchClaudeUsage(false); }, 1500);
-  // バックアップタイマー (Go 側 ticker と二重保険)。
-  // まず安全な既定値で起動し、直後に Go へ最新の設定間隔を問い合わせて上書きする。
-  // この Init はドキュメント生成（再ナビゲーション含む）毎に走るため、再ログイン後も
-  // 常に最新値へ収束する。設定変更時は Go が __setUsageInterval(ms) を Eval で呼ぶ。
-  let __usageTimer = setInterval(function() { fetchClaudeUsage(false); }, 5 * 60 * 1000);
-  window.__setUsageInterval = function(ms) {
-    if (__usageTimer) clearInterval(__usageTimer);
-    __usageTimer = setInterval(function() { fetchClaudeUsage(false); }, ms);
-  };
-  if (window.__getUsageIntervalMs) {
-    window.__getUsageIntervalMs().then(function(ms) {
-      if (ms > 0) window.__setUsageInterval(ms);
-    }).catch(function() {});
-  }
+  window.__fetchClaudeUsage = fetchClaudeUsage;
+  announceReady('claude.ai', '__postPageReady');
 })();
 `
 
@@ -153,12 +154,9 @@ const codexAuthFetcherScript = `
     }
   }
 
-  // explicit の意味は Claude 側と同じ。定期タイマー由来では報告しない。
-  async function fetchCodexUsage(explicit) {
+  async function fetchCodexUsage() {
     if (location.hostname !== 'chatgpt.com') {
-      if (explicit) {
-        window.__postCodexFetchError && window.__postCodexFetchError('chatgpt.com を表示していません (現在: ' + location.hostname + ')');
-      }
+      window.__postCodexFetchError && window.__postCodexFetchError('chatgpt.com を表示していません (現在: ' + location.hostname + ')');
       return;
     }
     try {
@@ -167,6 +165,10 @@ const codexAuthFetcherScript = `
       const sessionR = await timedFetch('/api/auth/session', 'セッション API', 5000, {headers: {'Accept': 'application/json'}});
       if (sessionR.status === 401 || sessionR.status === 403) {
         window.__postCodexLoginRequired && window.__postCodexLoginRequired('ChatGPT にログインしてください');
+        return;
+      }
+      if (sessionR.status === 429) {
+        window.__postCodexRateLimited && window.__postCodexRateLimited(retryAfterOf(sessionR));
         return;
       }
       if (!sessionR.ok) {
@@ -191,6 +193,10 @@ const codexAuthFetcherScript = `
         window.__postCodexLoginRequired && window.__postCodexLoginRequired('ChatGPT の認証期限が切れています。再ログインしてください');
         return;
       }
+      if (usageR.status === 429) {
+        window.__postCodexRateLimited && window.__postCodexRateLimited(retryAfterOf(usageR));
+        return;
+      }
       if (!usageR.ok) {
         window.__postCodexFetchError && window.__postCodexFetchError('usage fetch failed: status=' + usageR.status);
         return;
@@ -198,30 +204,22 @@ const codexAuthFetcherScript = `
       const usage = await usageR.json();
       let email = (session.user && session.user.email) || claims.email || '';
       let displayName = (session.user && session.user.name) || claims.name || '';
+      let rateLimit = null;
       try {
         const meR = await timedFetch('/backend-api/me', 'me API', 3000, {headers: {'Accept': 'application/json'}});
+        if (meR.status === 429) rateLimit = {retryAfter: retryAfterOf(meR)};
         if (meR.ok) {
           const me = await meR.json();
           email = email || me.email || (me.user && me.user.email) || '';
           displayName = displayName || me.name || (me.user && me.user.name) || '';
         }
       } catch (_) {}
-      window.__postCodexUsageData && window.__postCodexUsageData(JSON.stringify({usage, email, displayName}));
+      window.__postCodexUsageData && window.__postCodexUsageData(JSON.stringify({usage, email, displayName, rateLimit}));
     } catch (e) {
       window.__postCodexFetchError && window.__postCodexFetchError(String((e && e.message) || e));
     }
   }
-  window.__fetchCodexUsage = function() { return fetchCodexUsage(true); };
-  setTimeout(function() { fetchCodexUsage(false); }, 1500);
-  let __codexUsageTimer = setInterval(function() { fetchCodexUsage(false); }, 5 * 60 * 1000);
-  window.__setCodexUsageInterval = function(ms) {
-    if (__codexUsageTimer) clearInterval(__codexUsageTimer);
-    __codexUsageTimer = setInterval(function() { fetchCodexUsage(false); }, ms);
-  };
-  if (window.__getCodexUsageIntervalMs) {
-    window.__getCodexUsageIntervalMs().then(function(ms) {
-      if (ms > 0) window.__setCodexUsageInterval(ms);
-    }).catch(function() {});
-  }
+  window.__fetchCodexUsage = fetchCodexUsage;
+  announceReady('chatgpt.com', '__postCodexPageReady');
 })();
 `
