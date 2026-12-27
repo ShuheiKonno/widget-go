@@ -25,7 +25,8 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ai/refresh", post(requireEnabled(func(w http.ResponseWriter, r *http.Request) {
 		// 同期で取得し、完了後の最新のスナップショットを返す。
 		// 「更新」を押した直後に古い値を返さないために同期にしている。
-		refreshAllUsage()
+		// 429 の待機中のサービスは照会せず、待機の理由が入ったスナップショットを返す。
+		refreshAllUsage(reasonManual)
 		invalidateStatusCache()
 		writeJSON(w, getAllUsageSnapshots())
 	})))
@@ -201,7 +202,7 @@ func handleSetOption(w http.ResponseWriter, r *http.Request) {
 	})
 	after := snapshotConfig()
 	if after.UsagePollSeconds != before.UsagePollSeconds {
-		applyUsagePollInterval(after.UsagePollSeconds)
+		applyUsagePollInterval()
 	}
 	// 障害監視間隔は statusCacheTTL() が動的に設定を読むので、Go 側の追加処理は不要。
 	Apply()

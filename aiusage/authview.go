@@ -22,7 +22,6 @@ type provider struct {
 	loginURL   string // ログイン画面
 	script     string // ページ内で動く取得スクリプト（ドキュメント生成毎に実行される）
 	fetchJS    string // 取得を即時に走らせる式
-	intervalJS string // バックアップタイマーの間隔(ms)を差し替える式（%d）
 	loginPos   [2]int32
 	enabled    func(Settings) bool
 	// reportError は認証状態を更新する（updateUsageError / updateCodexUsageError）。
@@ -52,6 +51,13 @@ type authView struct {
 	notify     chan struct{}
 
 	loggingOut atomic.Bool
+
+	// 照会してよいかの判定（gate.go）に使う状態。補助ページを作り直しても引き継ぐ
+	// （OFF → ON やログアウトで 429 の待機を迂回しないため）。
+	gateMu     sync.Mutex
+	waitUntil  time.Time // 429 の待機の期限
+	rateLimits int       // 続けて 429 を受けた回数
+	pageOpened time.Time // こちらから補助ページを開いた時刻
 }
 
 var allViews []*authView
@@ -100,7 +106,8 @@ func authWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 				host.OnAuthWindowHidden()
 			}
 			// 閉じる直前にログインが済んでいた場合に備えて、すぐ取得し直す（UI スレッドで待たない）。
-			go w.v.refresh()
+			w.v.notePageOpened(time.Now())
+			go w.v.refresh(reasonLogin)
 		}
 		return 0
 	case wmDestroy:
@@ -185,6 +192,7 @@ func (v *authView) create() {
 
 	v.p.bind(aw)
 	aw.Init(v.p.script)
+	v.notePageOpened(time.Now())
 	aw.Navigate(v.p.usageURL)
 
 	v.mu.Lock()
@@ -230,10 +238,11 @@ func (v *authView) showLogin() {
 	}
 	wasHidden := v.visible.CompareAndSwap(false, true)
 	if wasHidden {
-		// ログインの完了を待つ。ログイン後の画面遷移ではページ内の取得スクリプトが再実行されず、
-		// 通常の取得（既定 5 分ごと）まで未ログインのまま残るので、こちらから取得し直す。
+		// ログインの完了を待つ。ログイン後の画面遷移ではページの読み込みが起きないことがあり、
+		// 未ログインの間は定期照会も止めているので、こちらから取得し直す。
 		// 成功すれば applyUsagePayload が hideLogin を呼び、visible が false になって止まる。
-		go watchLoop(loginWatchInterval, loginWatchMax, func() bool { return v.visible.Load() && v.instance() != nil }, v.refresh)
+		go watchLoop(loginWatchInterval, loginWatchMax, func() bool { return v.visible.Load() && v.instance() != nil },
+			func() { v.refresh(reasonLogin) })
 	}
 	hostDispatch(func() {
 		inst, hwnd := v.state()
@@ -283,31 +292,26 @@ func (v *authView) hideLogin() {
 	})
 }
 
-// setInterval はページ内のバックアップタイマーの間隔を差し替える。
-func (v *authView) setInterval(ms int) {
-	hostDispatch(func() {
-		if inst := v.instance(); inst != nil {
-			inst.Eval(fmt.Sprintf(v.p.intervalJS, ms))
-		}
-	})
-}
-
 // refreshTimeout は取得スクリプトのコールバックを待つ上限。
 // ページ内の timedFetch の合計上限（Claude 12 秒 / Codex 14 秒）より長く取る。
 // これより短いと Go 側のタイムアウトが先に走り、ページ内が特定した理由が表示に出ない。
 const refreshTimeout = 20 * time.Second
 
 // refresh はページ内の取得スクリプトを走らせ、Bind コールバックの完了まで待つ（最大 refreshTimeout）。
-// 並行呼び出しは refreshMu で直列化される。
+// 並行呼び出しは refreshMu で直列化される。429 の待機中やログイン切れの間は、照会せずに戻る（gate.go）。
 //
 // UI スレッドから同期で呼んではならない（Dispatch した Eval の完了を待つのでデッドロックする）。
-func (v *authView) refresh() {
+func (v *authView) refresh(reason refreshReason) {
 	cfg := snapshotConfig()
 	if !cfg.Enabled || !v.p.enabled(cfg) || v.instance() == nil {
 		return
 	}
 	v.refreshMu.Lock()
 	defer v.refreshMu.Unlock()
+	// 前の照会を待っている間に 429 やログイン切れになることがあるので、順番が来てから判定する。
+	if !v.mayRefresh(reason, time.Now()) {
+		return
+	}
 
 	ch := make(chan struct{}, 1)
 	v.notifyMu.Lock()
@@ -333,7 +337,7 @@ func (v *authView) refresh() {
 		v.p.reportError("network_error", "fetch timeout (ページが応答しません)")
 		// ページが応答しないままだと、以後の取得も同じ理由で失敗し続ける（Eval するだけで、
 		// ページを読み込み直す経路が無かった）。使用量ページを開き直せば、初期化スクリプトが
-		// 注入され直し、ページ側の初回取得（読み込み後に自動で走る）で復帰できる。
+		// 注入され直し、読み込みの完了をきっかけにした取得（reasonPage）で復帰できる。
 		if shouldReloadAfterTimeout(time.Now(), v.lastReload, v.visible.Load()) {
 			v.lastReload = time.Now()
 			notifyLog("%s: 取得がタイムアウトしました。補助ページを再読み込みします", v.p.id)
@@ -356,6 +360,12 @@ func (v *authView) reloadUsagePage() bool {
 	if inst == nil {
 		return false
 	}
+	// 予約から実行までの間に、遅れて 429 が届くことがある。ページを開くとサイト自身も通信するので、
+	// 待機中は開き直さない。
+	if _, waiting := v.waiting(time.Now()); waiting {
+		return false
+	}
+	v.notePageOpened(time.Now())
 	inst.Navigate(v.p.usageURL)
 	return true
 }
@@ -372,7 +382,7 @@ func (v *authView) refreshIfStillInit(inst webview2.WebView) {
 		return
 	}
 	notifyLog("%s: 起動から %v たっても初回取得が来ないため、取得を依頼します", v.p.id, initStallCheckDelay)
-	v.refresh()
+	v.refresh(reasonPage)
 }
 
 // reloadMinInterval は、取得タイムアウト後の再読み込みの最小間隔。

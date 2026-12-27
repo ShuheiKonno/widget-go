@@ -60,25 +60,20 @@ func usagePollInterval() time.Duration {
 	return time.Duration(clampPollSeconds(snapshotConfig().UsagePollSeconds)) * time.Second
 }
 
-// applyUsagePollInterval は使用量取得間隔の変更を即時反映する。
-// (1) 収集ループの ticker にリセットを合図し、(2) 補助 WebView のバックアップタイマーを
-// Eval で張り直す（使用量間隔に追従させ、二重保険を維持する）。
-func applyUsagePollInterval(sec int) {
+// applyUsagePollInterval は使用量取得間隔の変更を、収集ループの ticker へ即時反映する。
+func applyUsagePollInterval() {
 	select {
 	case usageIntervalReset <- struct{}{}:
 	default:
-	}
-	for _, v := range allViews {
-		v.setInterval(sec * 1000)
 	}
 }
 
 // refreshUsage は Claude 用の補助 WebView に取得を依頼し、完了まで待つ。
 // UI スレッドから同期で呼ばないこと（authView.refresh を参照）。
-func refreshUsage() { claudeView.refresh() }
+func refreshUsage(reason refreshReason) { claudeView.refresh(reason) }
 
 // refreshCodexUsage は Codex 用。
-func refreshCodexUsage() { codexView.refresh() }
+func refreshCodexUsage(reason refreshReason) { codexView.refresh(reason) }
 
 // updateUsageError は AuthState とエラー文字列を更新する。
 // UpdatedAt は触らない（最終成功フェッチ時刻を保持）。
@@ -98,8 +93,7 @@ func resetClaudeSnapshot() {
 }
 
 // startCollector はバックグラウンドの定期取得ループを開始する。
-// 補助 WebView のページ内にも 5 分の setInterval があるが、Go 側からも明示的に
-// トリガーすることでスロットル時の保険とする。
+// 定期照会のタイマーはここだけにある（ページ内には置かない。二重に照会しないため）。
 // プロセス寿命 = アプリ寿命なので明示的な停止は行わない。無効のときは何も取得しない。
 func startCollector() {
 	resetClaudeSnapshot()
@@ -110,7 +104,7 @@ func startCollector() {
 		for {
 			select {
 			case <-ticker.C:
-				refreshAllUsage()
+				refreshAllUsage(reasonTick)
 			case <-usageIntervalReset:
 				// 設定保存で間隔が変わったら新しい値で張り直す。
 				ticker.Reset(usagePollInterval())
@@ -120,7 +114,7 @@ func startCollector() {
 }
 
 // refreshAllUsage は有効なプロバイダーの取得を並行実行する。
-func refreshAllUsage() {
+func refreshAllUsage(reason refreshReason) {
 	var wg sync.WaitGroup
 	cfg := snapshotConfig()
 	if !cfg.Enabled {
@@ -128,11 +122,11 @@ func refreshAllUsage() {
 	}
 	if cfg.ClaudeEnabled {
 		wg.Add(1)
-		go func() { defer wg.Done(); refreshUsage() }()
+		go func() { defer wg.Done(); refreshUsage(reason) }()
 	}
 	if cfg.CodexEnabled {
 		wg.Add(1)
-		go func() { defer wg.Done(); refreshCodexUsage() }()
+		go func() { defer wg.Done(); refreshCodexUsage(reason) }()
 	}
 	wg.Wait()
 }
