@@ -65,7 +65,7 @@ GitHub ReleasesでもEXEを配布しています。Store版のMSIXは、認定�
 - GPU の表示には WDDM 2.0 以上のドライバ、NPU の表示には MCDM 対応ドライバが必要 (NPU は DXCore の NPU 属性で判定)
 - [WebView2 Runtime](https://developer.microsoft.com/ja-jp/microsoft-edge/webview2/) (Windows 11 ではプリインストール済み)
 - AI 使用量を使う場合: claude.ai（Claude）と chatgpt.com（Codex）のアカウント。アプリ内でログインする (Claude Code / Codex の CLI は不要)
-- Go 1.26.11 以降 (ビルドする場合)
+- Go 1.26.12 以降 (ビルドする場合)
 
 ## ビルド
 
@@ -304,6 +304,7 @@ GPU/NPU の診断には `go run -buildvcs=false ./cmd/gpuprobe -duration 10s`、
 ### 未リリース
 
 - **AI 使用量: 照会を設定した間隔どおりにし、エラー時は控える** — Go 側とページ内の 2 つのタイマーが同じ間隔で動いていたので、Go 側の 1 本にした。429 (アクセス制限) では `Retry-After` に従い、無ければ間隔を 2 倍、4 倍…と延ばして待つ (上限は 1 時間と取得間隔の 2 倍の長い方)。待機中は「今すぐ更新」やページの再読み込みでも照会しない。401 / 403 (ログイン切れ) では定期照会を止め、ログインし直すと自動で再開する。Claude / Codex の両方が対象
+- **ビルドに使う Go を 1.26.12 にした** — 標準ライブラリの脆弱性 GO-2026-7049 / GO-2026-7051 / GO-2026-7052 (`net/http`) の修正版
 - **Teams の通知は集中モードで止まらないことを、「できないこと」に明記した** (#71。実装は見送り。調査は `docs/focus-probe-report.md` §4〜4c、`docs/plan-focus-toast.md`)
 
 ### 2.11.1 (2026-11-28)
