@@ -33,10 +33,12 @@ const timedFetchJS = `
   function retryAfterOf(r) { return r.headers.get('Retry-After') || ''; }
   // 読み込みの完了を知らせる。リダイレクトと cookie 反映を待つために 1.5s 遅らせる。
   // 初期化スクリプトは iframe や途中のページでも走るので、対象サイトの最上位のページに限る。
+  // 渡すのは、このページができてからの経過 ms（前のページへ送った照会を Go 側が見分けるため）。
   function announceReady(host, name) {
     if (window !== window.top) return;
+    const born = Date.now();
     setTimeout(function() {
-      if (location.hostname === host && window[name]) window[name]();
+      if (location.hostname === host && window[name]) window[name](Date.now() - born);
     }, 1500);
   }
 `

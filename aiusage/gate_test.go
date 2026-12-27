@@ -314,9 +314,64 @@ func TestBindingsDriveGate(t *testing.T) {
 			if c.v.mayRefresh(reasonTick, time.Now()) || !c.v.mayRefresh(reasonLogin, time.Now()) {
 				t.Error("ログイン切れ: 定期照会だけを止めるはず")
 			}
-			if _, ok := rec.funcs[c.pageLoad].(func()); !ok {
+			if _, ok := rec.funcs[c.pageLoad].(func(int64)); !ok {
 				t.Errorf("%s が登録されていない", c.pageLoad)
 			}
 		})
+	}
+}
+
+// waitFor は cond が満たされるまで待つ。refreshTimeout より十分短い時間で打ち切る。
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(3 * time.Second); !cond(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal(what)
+		}
+	}
+}
+
+// ログイン中の画面遷移で照会の応答が失われても、次のページの読み込み完了ですぐ照会し直し、
+// ログイン画面を閉じる。順番を待っていた照会は、成功の後に重ねて送らない。
+func TestPageReadyReplacesLostRefresh(t *testing.T) {
+	v, page, state := newScripted(t)
+	v.visible.Store(true)
+	var wg sync.WaitGroup
+	refresh := func() { wg.Add(1); go func() { defer wg.Done(); v.refresh(reasonLogin) }() }
+	refresh() // 応答しない（遷移で失われた）
+	waitFor(t, "照会が送られない", func() bool { return page.count() == 1 })
+	refresh() // 順番待ち
+	time.Sleep(20 * time.Millisecond)
+	page.mu.Lock()
+	page.respond = func() { v.onUsageOK(nil); *state = "ok"; v.hideLogin(); v.signalDone() }
+	page.mu.Unlock()
+
+	v.onPageReady(0)
+	waitFor(t, "ログイン画面が閉じない", func() bool { return !v.visible.Load() })
+	wg.Wait()
+	time.Sleep(50 * time.Millisecond)
+	if page.count() != 2 {
+		t.Errorf("照会 = %d 回, want 2（失われた 1 回と、成功した 1 回）", page.count())
+	}
+}
+
+// いまのページへ送った照会は、読み込み完了の通知が後から来ても待ち続ける。
+func TestPageReadyKeepsLiveRefresh(t *testing.T) {
+	v, page, _ := newScripted(t)
+	done := make(chan struct{})
+	go func() { v.refresh(reasonLogin); close(done) }()
+	waitFor(t, "照会が送られない", func() bool { return page.count() == 1 })
+	v.onPageReady(1500) // ページは照会より前にできていた
+	select {
+	case <-done:
+		t.Fatal("応答を待つのをやめてしまった")
+	case <-time.After(50 * time.Millisecond):
+	}
+	v.onUsageOK(nil)
+	v.signalDone()
+	<-done
+	time.Sleep(50 * time.Millisecond)
+	if page.count() != 1 {
+		t.Errorf("照会 = %d 回, want 1", page.count())
 	}
 }

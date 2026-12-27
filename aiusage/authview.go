@@ -49,6 +49,7 @@ type authView struct {
 	lastReload time.Time
 	notifyMu   sync.Mutex
 	notify     chan struct{}
+	sentAt     time.Time // 応答を待っている照会を送った時刻（notifyMu で保護）
 
 	loggingOut atomic.Bool
 
@@ -58,6 +59,7 @@ type authView struct {
 	waitUntil  time.Time // 429 の待機の期限
 	rateLimits int       // 続けて 429 を受けた回数
 	pageOpened time.Time // こちらから補助ページを開いた時刻
+	successes  uint64    // 取得に成功した回数
 }
 
 var allViews []*authView
@@ -306,8 +308,13 @@ func (v *authView) refresh(reason refreshReason) {
 	if !cfg.Enabled || !v.p.enabled(cfg) || v.instance() == nil {
 		return
 	}
+	before := v.successCount()
 	v.refreshMu.Lock()
 	defer v.refreshMu.Unlock()
+	// 順番を待っている間に別の照会が成功していれば、値は新しいので重ねて照会しない。
+	if v.successCount() != before {
+		return
+	}
 	// 前の照会を待っている間に 429 やログイン切れになることがあるので、順番が来てから判定する。
 	if !v.mayRefresh(reason, time.Now()) {
 		return
@@ -315,7 +322,7 @@ func (v *authView) refresh(reason refreshReason) {
 
 	ch := make(chan struct{}, 1)
 	v.notifyMu.Lock()
-	v.notify = ch
+	v.notify, v.sentAt = ch, time.Now()
 	v.notifyMu.Unlock()
 	defer func() {
 		v.notifyMu.Lock()
@@ -410,6 +417,22 @@ func (v *authView) signalDone() {
 	case ch <- struct{}{}:
 	default:
 	}
+}
+
+// onPageReady は、補助ページの読み込み完了の通知を受けたときの処理（Bind コールバックから呼ぶ）。
+// ageMs は、そのページができてからの経過時間。
+//
+// ページができる前に送った照会は、前のページと一緒に消えていて応答が来ない。refreshTimeout まで
+// 待つと次の照会が進まず、ログインが済んでもログイン画面が残るので、待つのをやめて照会し直す。
+func (v *authView) onPageReady(ageMs int64) {
+	born := time.Now().Add(-time.Duration(ageMs) * time.Millisecond)
+	v.notifyMu.Lock()
+	lost := v.notify != nil && v.sentAt.Before(born)
+	v.notifyMu.Unlock()
+	if lost {
+		v.signalDone()
+	}
+	go v.refresh(reasonPage) // UI スレッドで待たない
 }
 
 // logout は WebView 内の全データ（HttpOnly の Cookie を含む）を消す（D7）。

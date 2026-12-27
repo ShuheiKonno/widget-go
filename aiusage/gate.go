@@ -108,6 +108,12 @@ func (v *authView) noteSuccess() {
 	v.gateMu.Unlock()
 }
 
+func (v *authView) successCount() uint64 {
+	v.gateMu.Lock()
+	defer v.gateMu.Unlock()
+	return v.successes
+}
+
 // waiting は 429 の待機中かと、その期限を返す。
 func (v *authView) waiting(now time.Time) (time.Time, bool) {
 	v.gateMu.Lock()
@@ -162,6 +168,9 @@ func (v *authView) onRateLimited(retryAfter string) {
 // onUsageOK は使用量を取得できたときの処理。aux は、使用量の後に照会する補助情報（プラン・表示名）が
 // 429 だったときだけ非 nil で、使用量は表示したまま待機に入る。
 func (v *authView) onUsageOK(aux *rawRateLimit) {
+	v.gateMu.Lock()
+	v.successes++
+	v.gateMu.Unlock()
 	if aux != nil {
 		v.noteRateLimited(aux.RetryAfter, time.Now())
 		return

@@ -201,5 +201,5 @@ func bindClaude(aw webview2.WebView) {
 		claudeView.signalDone()
 	})
 	bind("__postRateLimited", func(retryAfter string) { claudeView.onRateLimited(retryAfter) })
-	bind("__postPageReady", func() { go claudeView.refresh(reasonPage) }) // UI スレッドで待たない
+	bind("__postPageReady", func(ageMs int64) { claudeView.onPageReady(ageMs) })
 }

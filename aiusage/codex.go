@@ -71,5 +71,5 @@ func bindCodex(aw webview2.WebView) {
 		codexView.signalDone()
 	})
 	bind("__postCodexRateLimited", func(retryAfter string) { codexView.onRateLimited(retryAfter) })
-	bind("__postCodexPageReady", func() { go codexView.refresh(reasonPage) }) // UI スレッドで待たない
+	bind("__postCodexPageReady", func(ageMs int64) { codexView.onPageReady(ageMs) })
 }

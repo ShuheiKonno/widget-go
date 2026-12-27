@@ -3,7 +3,6 @@ package aiusage
 import (
 	"encoding/json"
 	"os/exec"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -28,7 +27,7 @@ global.fetch = async (url) => {
   if (!r) throw new Error('unexpected ' + path);
   return new Response(JSON.stringify(r.body || {}), {status: r.status, headers: r.headers || {}});
 };
-for (const n of input.binds) global[n] = (...a) => { out.posts.push([n, ...a]); };
+for (const n of input.binds) global[n] = (...a) => { out.posts.push([n, ...a.map(String)]); };
 (0, eval)(input.script);
 realSetTimeout(async () => {
   out.fetchedOnLoad = out.fetched.length;
@@ -110,7 +109,7 @@ func TestScriptsOnlyAnnounceOnLoad(t *testing.T) {
 		if out.Intervals != 0 || out.FetchedOnLoad != 0 {
 			t.Errorf("%s: ページが自分で照会する: %+v", c.ready, out)
 		}
-		if !reflect.DeepEqual(out.Posts, [][]string{{c.ready}}) {
+		if len(out.Posts) != 1 || len(out.Posts[0]) != 2 || out.Posts[0][0] != c.ready || strings.Trim(out.Posts[0][1], "0123456789") != "" {
 			t.Errorf("%s: 読み込み完了の通知 = %v", c.ready, out.Posts)
 		}
 		framed := c.in
