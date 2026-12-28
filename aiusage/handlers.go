@@ -26,11 +26,29 @@ func RegisterHandlers(mux *http.ServeMux) {
 		// 同期で取得し、完了後の最新のスナップショットを返す。
 		// 「更新」を押した直後に古い値を返さないために同期にしている。
 		// 429 の待機中のサービスは照会せず、待機の理由が入ったスナップショットを返す。
-		refreshAllUsage(reasonManual)
-		invalidateStatusCache()
+		// ?provider= を付けると、そのサービスだけを取得する（設定画面の「確認」）。
+		switch p := r.URL.Query().Get("provider"); {
+		case p == "":
+			refreshAllUsage(reasonManual)
+			invalidateStatusCache()
+		case p != "claude" && p != "codex":
+			http.Error(w, "invalid provider", http.StatusBadRequest)
+			return
+		case !providerEnabled(snapshotConfig(), p):
+			http.Error(w, p+" is disabled", http.StatusConflict)
+			return
+		case p == "claude":
+			refreshUsage(reasonManual)
+		default:
+			refreshCodexUsage(reasonManual)
+		}
 		writeJSON(w, getAllUsageSnapshots())
 	})))
 	mux.HandleFunc("/api/ai/relogin", post(requireEnabled(withView(func(w http.ResponseWriter, v *authView) {
+		if !viaWeb(snapshotConfig(), v.p.id) {
+			http.Error(w, v.p.id+" does not use a web login", http.StatusConflict)
+			return
+		}
 		go v.showLogin()
 		writeJSON(w, map[string]any{"ok": true})
 	}))))
@@ -102,6 +120,8 @@ type settingsPayload struct {
 	Enabled           *bool   `json:"enabled"`
 	ClaudeEnabled     *bool   `json:"claudeEnabled"`
 	CodexEnabled      *bool   `json:"codexEnabled"`
+	ClaudeSource      *string `json:"claudeSource"`
+	CodexSource       *string `json:"codexSource"`
 	TrayProvider      *string `json:"trayProvider"`
 	NotifyUsage       *bool   `json:"notifyUsage"`
 	NotifyOverage     *bool   `json:"notifyOverage"`
@@ -121,6 +141,8 @@ type settingsView struct {
 	Enabled           bool   `json:"enabled"`
 	ClaudeEnabled     bool   `json:"claudeEnabled"`
 	CodexEnabled      bool   `json:"codexEnabled"`
+	ClaudeSource      string `json:"claudeSource"`
+	CodexSource       string `json:"codexSource"`
 	TrayProvider      string `json:"trayProvider"`
 	NotifyUsage       bool   `json:"notifyUsage"`
 	NotifyOverage     bool   `json:"notifyOverage"`
@@ -133,6 +155,15 @@ type settingsView struct {
 	StatusPollSeconds int    `json:"statusPollSeconds"`
 
 	CompactRotateSeconds int `json:"compactRotateSeconds"`
+
+	// ClaudeWebData / CodexWebData は、WEB 方式のログイン情報がこの PC に残っているか。CLI 方式に
+	// 切り替えても自動では消さないので、設定画面から消せるようにするために返す。
+	ClaudeWebData bool `json:"claudeWebData"`
+	CodexWebData  bool `json:"codexWebData"`
+
+	// ClaudeCLIPath / CodexCLIPath は、CLI 方式で使う CLI の場所（見つからなければ空）。
+	ClaudeCLIPath string `json:"claudeCliPath"`
+	CodexCLIPath  string `json:"codexCliPath"`
 }
 
 func currentPayload() settingsView {
@@ -144,6 +175,9 @@ func currentPayload() settingsView {
 		ResetTimeFormat: c.ResetTimeFormat, CompactDisplay: c.CompactDisplay, TraySplitDays: c.TraySplitDays,
 		UsagePollSeconds: c.UsagePollSeconds, StatusPollSeconds: c.StatusPollSeconds,
 		CompactRotateSeconds: c.CompactRotateSeconds,
+		ClaudeSource:         c.ClaudeSource, CodexSource: c.CodexSource,
+		ClaudeWebData: pathExists(claudeView.dataDir()), CodexWebData: pathExists(codexView.dataDir()),
+		ClaudeCLIPath: findClaudeCLI(), CodexCLIPath: findCodexCLI(),
 	}
 }
 
@@ -163,6 +197,12 @@ func handleSetOption(w http.ResponseWriter, r *http.Request) {
 		}
 		if p.CodexEnabled != nil {
 			c.CodexEnabled = *p.CodexEnabled
+		}
+		if p.ClaudeSource != nil {
+			c.ClaudeSource = *p.ClaudeSource
+		}
+		if p.CodexSource != nil {
+			c.CodexSource = *p.CodexSource
 		}
 		if p.TrayProvider != nil {
 			c.TrayProvider = *p.TrayProvider
@@ -201,6 +241,12 @@ func handleSetOption(w http.ResponseWriter, r *http.Request) {
 		*c = NormalizeSettings(*c)
 	})
 	after := snapshotConfig()
+	if after.ClaudeSource != before.ClaudeSource {
+		resetClaudeSnapshot() // 前の方式の値を残さない
+	}
+	if after.CodexSource != before.CodexSource {
+		resetCodexSnapshot()
+	}
 	if after.UsagePollSeconds != before.UsagePollSeconds {
 		applyUsagePollInterval()
 	}

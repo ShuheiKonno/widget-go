@@ -33,6 +33,26 @@ func TestLoadConfigPartialAIKeepsDefaults(t *testing.T) {
 	}
 }
 
+// 取得方式: キーの無い旧バージョンの設定は、使っていた人だけ WEB 方式のままにする。サービスごとに決まる。
+func TestLoadConfigSources(t *testing.T) {
+	for _, c := range []struct{ json, claude, codex string }{
+		{`{}`, "cli", "cli"},
+		{`{"ai": {"enabled": false}}`, "cli", "cli"},
+		{`{"ai": {"enabled": true}}`, "web", "web"},
+		{`{"ai": {"enabled": true, "claudeEnabled": false}}`, "cli", "web"},
+		{`{"ai": {"enabled": true, "codexEnabled": false}}`, "web", "cli"},
+		{`{"ai": {"enabled": true, "claudeSource": "cli"}}`, "cli", "web"},
+		{`{"ai": {"enabled": true, "claudeSource": "cli", "codexSource": "cli"}}`, "cli", "cli"},
+		{`{"ai": {"enabled": false, "claudeSource": "web", "codexSource": "web"}}`, "web", "web"},
+		{`{"ai": {"enabled": true, "claudeSource": "bogus", "codexSource": "bogus"}}`, "cli", "cli"},
+	} {
+		withConfigFile(t, c.json)
+		if got := snapshotConfig().AI; got.ClaudeSource != c.claude || got.CodexSource != c.codex {
+			t.Errorf("%s: claude = %q, codex = %q, want %q, %q", c.json, got.ClaudeSource, got.CodexSource, c.claude, c.codex)
+		}
+	}
+}
+
 // 自動で反転の間隔: キーが無い旧バージョンの config.json は従来の 4 秒、保存した値は再起動で保たれ、範囲外は矯正される。
 func TestLoadConfigCompactRotateSeconds(t *testing.T) {
 	withConfigFile(t, `{"ai": {"enabled": true}}`)

@@ -1,20 +1,14 @@
 package aiusage
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
-)
-
-var (
-	codexUsageMu     sync.RWMutex
-	cachedCodexUsage UsageSnapshot
 )
 
 type codexUsageResponse struct {
@@ -36,32 +30,25 @@ type codexRateWindow struct {
 	ResetAt            int64   `json:"reset_at"`
 }
 
-func updateCodexUsageError(state, msg string) {
-	codexUsageMu.Lock()
-	cachedCodexUsage.AuthState = state
-	cachedCodexUsage.LastError = msg
-	codexUsageMu.Unlock()
-	fmt.Fprintln(os.Stderr, "[codex-usage]", state, msg)
-	notifyChanged()
+func applyCodexUsageIdentity(raw codexUsageResponse, email, name string) {
+	snap := codexSnapshot(raw, sourceWeb, time.Now())
+	snap.Email, snap.DisplayName = email, name
+	publishCodexSnapshot(context.Background(), snap)
 }
 
-func applyCodexUsageIdentity(raw codexUsageResponse, email, name string) {
+// codexSnapshot は、どちらの方式でも同じ規則で、枠・プラン・クレジットを変換する。
+func codexSnapshot(raw codexUsageResponse, source string, now time.Time) UsageSnapshot {
 	five, seven := classifyCodexWindows(raw.RateLimit.PrimaryWindow, raw.RateLimit.SecondaryWindow)
 	snap := UsageSnapshot{
-		Provider: "codex", FiveHour: five, SevenDay: seven,
-		Email: email, DisplayName: name, SubscriptionType: codexPlanLabel(raw.PlanType),
-		AuthState: "ok", UpdatedAt: time.Now(),
+		Provider: "codex", Source: source, FiveHour: five, SevenDay: seven,
+		SubscriptionType: codexPlanLabel(raw.PlanType), AuthState: "ok", UpdatedAt: now,
 	}
 	if raw.Credits.HasCredits || raw.Credits.Balance != "" {
 		if balance, err := strconv.ParseFloat(raw.Credits.Balance, 64); err == nil {
 			snap.CreditBalance = &balance
 		}
 	}
-	codexUsageMu.Lock()
-	cachedCodexUsage = snap
-	codexUsageMu.Unlock()
-	handleCodexUsageNotification(snap)
-	notifyChanged()
+	return snap
 }
 
 // formatCredits は Codex のクレジット残高を整数に丸めて返す。
@@ -162,14 +149,16 @@ func codexPlanLabel(plan string) string {
 	case "free", "guest":
 		return "ChatGPT Free"
 	}
-	if plan == "" {
+	// 契約の形ごとに細かい名前が付く（self_serve_business_usage_based など）。
+	switch p := strings.ToLower(plan); {
+	case p == "" || p == "unknown":
 		return "Codex"
+	case strings.HasPrefix(p, "self_serve_business"):
+		return "ChatGPT Business"
+	case strings.HasPrefix(p, "enterprise_"):
+		return "ChatGPT Enterprise"
+	case strings.HasPrefix(p, "edu_"):
+		return "ChatGPT Edu"
 	}
 	return "ChatGPT " + strings.ToUpper(plan[:1]) + plan[1:]
-}
-
-func getCodexUsageSnapshot() UsageSnapshot {
-	codexUsageMu.RLock()
-	defer codexUsageMu.RUnlock()
-	return cachedCodexUsage
 }

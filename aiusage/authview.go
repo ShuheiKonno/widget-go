@@ -146,6 +146,9 @@ func (v *authView) sync(cfg Settings) {
 	has := v.instance() != nil
 	switch {
 	case want && !has:
+		if v.loggingOut.Load() {
+			return // 認証データを消している途中。作ると消せなくなる。終わったら logout が呼び直す
+		}
 		v.create()
 	case !want && has:
 		v.destroy()
@@ -443,8 +446,6 @@ func (v *authView) logout() {
 		return
 	}
 	go func() {
-		defer v.loggingOut.Store(false)
-
 		done := make(chan struct{})
 		hostDispatch(func() {
 			v.destroy()
@@ -465,6 +466,9 @@ func (v *authView) logout() {
 			notifyLog("logout %s: 認証データを削除できません: %v", v.p.id, err)
 		}
 
-		hostDispatch(func() { v.sync(snapshotConfig()) })
+		hostDispatch(func() {
+			v.loggingOut.Store(false) // sync より先に戻す。後だと作り直されない
+			v.sync(snapshotConfig())
+		})
 	}()
 }

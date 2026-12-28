@@ -16,13 +16,7 @@ type rawCodexUsagePayload struct {
 	RateLimit   *rawRateLimit      `json:"rateLimit"`
 }
 
-func resetCodexSnapshot() {
-	codexUsageMu.Lock()
-	cachedCodexUsage = UsageSnapshot{Provider: "codex", AuthState: "init"}
-	codexUsageMu.Unlock()
-}
-
-// codexView は chatgpt.com 用の補助 WebView。Codex CLI を介さずにログインと使用量取得を行う。
+// codexView は chatgpt.com 用の補助 WebView。WEB 方式で、ログインと使用量取得を行う。
 var codexView *authView
 
 // 初期化の循環参照（取得の反映処理が view を参照する）を避けるため、init で作る。
@@ -36,7 +30,7 @@ func init() {
 		script:      codexAuthFetcherScript,
 		fetchJS:     "window.__fetchCodexUsage && window.__fetchCodexUsage()",
 		loginPos:    [2]int32{220, 100},
-		enabled:     func(c Settings) bool { return c.CodexEnabled },
+		enabled:     func(c Settings) bool { return viaWeb(c, "codex") },
 		reportError: updateCodexUsageError,
 		authState:   func() string { return getCodexUsageSnapshot().AuthState },
 		reset:       resetCodexSnapshot,

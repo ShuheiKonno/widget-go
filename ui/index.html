@@ -1531,8 +1531,8 @@
         // ============ AI 使用量（Claude / Codex）============
         const ai = { settings: null, usage: null, status: null, html: '', sum: '', comp: '', timer: 0, statusTimer: 0, rotateTimer: 0, rotateMs: 0 };
         const AI_PROVIDERS = [
-            { id: 'claude', name: 'Claude', letter: 'C', cls: 'claude', flag: 'claudeEnabled' },
-            { id: 'codex',  name: 'Codex',  letter: 'X', cls: 'codex',  flag: 'codexEnabled' }
+            { id: 'claude', name: 'Claude', letter: 'C', cls: 'claude', flag: 'claudeEnabled', cli: 'Claude Code' },
+            { id: 'codex',  name: 'Codex',  letter: 'X', cls: 'codex',  flag: 'codexEnabled',  cli: 'Codex CLI' }
         ];
         const JP_WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
         // 外部（サービス側）由来の文字列は必ずエスケープして埋め込む
@@ -1562,7 +1562,6 @@
             const pad = function(n){ return String(n).padStart(2, '0'); };
             return '↻ ' + (t.getMonth() + 1) + '月' + t.getDate() + '日（' + JP_WEEKDAYS[t.getDay()] + '）' + pad(t.getHours()) + ':' + pad(t.getMinutes());
         }
-        // 表示する窓: ラベルのあるものだけ。まだ取得できていないときは 5h / 7d の枠だけ出す。
         function aiWindows(u){
             const out = [];
             if (u.fiveHour && u.fiveHour.label) out.push({ key: 'five', label: aiShortLabel(u.fiveHour.label), win: u.fiveHour });
@@ -1601,6 +1600,15 @@
                 h += '<div class="chip login">未ログイン<button class="ai-act" data-ai-login="' + p.id + '">ログイン</button></div>';
             } else if (u.authState === 'network_error') {
                 h += '<div class="chip warn" style="cursor:default">取得失敗: ' + aiEsc(u.lastError || '') + '</div>';
+            } else if (u.authState === 'unavailable') {
+                // CLI 方式で、利用者が何かしないと取得できない。対処は設定画面に出す
+                const why = {
+                    not_installed: p.cli + ' が見つかりません',
+                    outdated: p.cli + ' の更新が必要です',
+                    not_logged_in: p.cli + ' が未ログイン',
+                    no_plan: 'プランの使用枠がありません'
+                };
+                h += '<div class="chip info">' + (why[u.reason] || '使用率を取得できません') + '<button class="ai-act quiet" data-ai-setup="1">詳細</button></div>';
             } else if (!u.authState || u.authState === 'init') {
                 h += '<div class="chip info">取得中…</div>';
             }
@@ -1617,7 +1625,7 @@
             if (typeof u.creditBalance === 'number') {
                 h += '<div class="extra"><span>クレジット残高</span><span>' + Math.round(u.creditBalance).toLocaleString('ja-JP') + ' credits</span></div>';
             } else if (ov && typeof ov.amountUsed === 'number' && !(ov.amountUsed === 0 && ov.spendingLimit == null)) {
-                const lim = (ov.spendingLimit != null && ov.spendingLimit > 0) ? ' / $' + ov.spendingLimit.toFixed(2) : '（上限なし）';
+                const lim = (ov.spendingLimit != null && ov.spendingLimit > 0) ? ' / $' + ov.spendingLimit.toFixed(2) : (u.source === 'cli' ? '' : '（上限なし）'); // CLI 方式の「上限の値なし」は、無制限とは限らない（Team など）
                 h += '<div class="extra"><span>追加利用枠</span><span>$' + ov.amountUsed.toFixed(2) + lim + '</span></div>';
             }
             return h;
@@ -1632,6 +1640,7 @@
                 let cls = 'na', val;
                 if (x.authState === 'needs_login') val = '未ログイン';
                 else if (x.authState === 'network_error') val = '取得失敗';
+                else if (x.authState === 'unavailable') val = x.reason === 'not_logged_in' ? '未ログイン' : '取得不可';
                 else if (!x.authState || x.authState === 'init') val = '取得中';
                 else {
                     const pc = aiPrimaryPct(x);
@@ -1787,10 +1796,11 @@
         }
         // 区画内のボタン（ログイン、使用量・ステータスページを開く）
         document.getElementById('ai-body').addEventListener('click', function(e){
-            const t = e.target.closest('[data-ai-login],[data-ai-open]');
+            const t = e.target.closest('[data-ai-login],[data-ai-open],[data-ai-setup]');
             if (!t) return;
             e.stopPropagation();
-            if (t.dataset.aiLogin) aiPost('/api/ai/relogin?provider=' + t.dataset.aiLogin).catch(function(){});
+            if (t.dataset.aiSetup) apiFetch('/api/opensettings').catch(function(){});
+            else if (t.dataset.aiLogin) aiPost('/api/ai/relogin?provider=' + t.dataset.aiLogin).catch(function(){});
             else if (t.dataset.aiOpen) aiPost('/api/ai/open-' + t.dataset.aiOpen + '?provider=' + t.dataset.provider).catch(function(){});
         });
         // 見出しの「今すぐ更新」。取得が終わるまで回し、終わったら最新の値と障害状況を描き直す。

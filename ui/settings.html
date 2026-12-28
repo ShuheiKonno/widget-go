@@ -119,6 +119,7 @@
         body.theme-light input[type=time].num { color-scheme: light; }
         .acct { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 6px; }
         .acct + .acct { margin-top: 6px; }
+        .acct .quiet { flex: none; white-space: nowrap; }
         .quiet { border: 0; border-radius: 5px; background: var(--btn-bg); color: var(--text-color); font: inherit; padding: 5px 12px; cursor: pointer; }
         .quiet:hover { background: var(--btn-bg-hover); }
 
@@ -238,13 +239,45 @@
         <section class="panel" id="panel-ai">
             <h2>AI 使用量（Claude / Codex）</h2>
             <div class="card">
-                <label class="toggle"><span>AI 使用量を表示して取得する<span class="sub-text">初回はログインが必要です。OFF の間は、取得も認証用のブラウザも動かしません。</span></span><input type="checkbox" id="optAIEnabled"></label>
+                <label class="toggle"><span>AI 使用量を表示して取得する<span class="sub-text">WEB 方式では、初回にログインが必要です。OFF の間は、取得も認証用のブラウザも動かしません。</span></span><input type="checkbox" id="optAIEnabled"></label>
             </div>
             <div class="sub" id="aiSub">
                 <div class="card">
                     <span class="label">取得するサービス</span>
                     <label class="toggle"><span>Claude</span><input type="checkbox" id="optAIClaude"></label>
                     <label class="toggle"><span>Codex</span><input type="checkbox" id="optAICodex"></label>
+                </div>
+                <div class="card" data-src-card="claude">
+                    <span class="label">Claude の取得方式</span>
+                    <div class="opts">
+                        <button class="opt" data-value="cli">CLI（推奨）</button>
+                        <button class="opt" data-value="web">WEB（ログイン）</button>
+                    </div>
+                    <div class="src-web">
+                        <p class="hint">claude.ai にアプリ内でログインし、使用量を定期的に取得します。Claude Code がない PC でも使えます。</p>
+                        <p class="note warn">Anthropic が公開していない API を使うため、利用規約に抵触する可能性があります。予告なく使えなくなることもあります。</p>
+                    </div>
+                    <div class="src-cli">
+                        <p class="hint">この PC の Claude Code に、使用量を定期的に聞きます。Claude Code のログインをそのまま使うので、このアプリでのログインは要りません。確認のために、プランの使用枠は消費しません。</p>
+                        <div class="acct"><span class="cli-state"></span><button class="quiet cli-check">確認</button></div>
+                        <div class="path"></div>
+                    </div>
+                </div>
+                <div class="card" data-src-card="codex">
+                    <span class="label">Codex の取得方式</span>
+                    <div class="opts">
+                        <button class="opt" data-value="cli">CLI（推奨）</button>
+                        <button class="opt" data-value="web">WEB（ログイン）</button>
+                    </div>
+                    <div class="src-web">
+                        <p class="hint">chatgpt.com にアプリ内でログインし、使用量を定期的に取得します。Codex CLI がない PC でも使えます。</p>
+                        <p class="note warn">OpenAI が公開していない API を使うため、利用規約に抵触する可能性があります。予告なく使えなくなることもあります。</p>
+                    </div>
+                    <div class="src-cli">
+                        <p class="hint">この PC の Codex CLI に、使用量を定期的に聞きます。Codex CLI のログインをそのまま使うので、このアプリでのログインは要りません。確認のために、プランの使用枠は消費しません。</p>
+                        <div class="acct"><span class="cli-state"></span><button class="quiet cli-check">確認</button></div>
+                        <div class="path"></div>
+                    </div>
                 </div>
                 <div class="card">
                     <div class="field">
@@ -292,8 +325,8 @@
                 </div>
                 <div class="card" id="aiAcctCard">
                     <span class="label">アカウント</span>
-                    <div class="acct" id="aiAcctClaude"><span>Claude</span><button class="quiet" data-ai-logout="claude">ログアウト</button></div>
-                    <div class="acct" id="aiAcctCodex"><span>Codex</span><button class="quiet" data-ai-logout="codex">ログアウト</button></div>
+                    <div class="acct" data-acct="claude"><span></span><button class="quiet" data-ai-logout="claude">ログアウト</button></div>
+                    <div class="acct" data-acct="codex"><span></span><button class="quiet" data-ai-logout="codex">ログアウト</button></div>
                     <p class="hint">ログアウトすると、認証データを消して未ログインに戻ります。再びログインするには、ウィジェットの AI 使用量の区画から行います。</p>
                 </div>
             </div>
@@ -1016,18 +1049,88 @@
             // 反転の間隔は「自動で反転」のときだけ使う（選んでいない間も値は保たれる）
             setNum('optAIRotate', s.compactRotateSeconds);
             $('aiRotateRow').classList.toggle('disabled', s.compactDisplay !== 'rotate');
+            AI_SOURCES.forEach(function(p){ renderSource(p, s, u[p.id] || {}); });
             $('optAINotifyUsage').checked = !!s.notifyUsage;
             $('optAINotifyOverage').checked = !!s.notifyOverage;
             $('optAINotifyStatus').checked = !!s.notifyStatus;
             // ログアウトは、未ログイン（ログインボタンが区画に出ている）のとき以外は常に出す。
             // ok のときだけにすると、取得タイムアウト（network_error）や起動直後の init で
             // 止まったときに、認証データを消して入れ直す手段が無くなる。
-            const showClaude = s.enabled && s.claudeEnabled && (u.claude || {}).authState !== 'needs_login';
-            const showCodex = s.enabled && s.codexEnabled && (u.codex || {}).authState !== 'needs_login';
-            $('aiAcctClaude').style.display = showClaude ? '' : 'none';
-            $('aiAcctCodex').style.display = showCodex ? '' : 'none';
-            $('aiAcctCard').style.display = (showClaude || showCodex) ? '' : 'none';
+            // CLI 方式では、WEB 方式のログイン情報が残っているときに、消すために出す。
+            let acct = false;
+            AI_SOURCES.forEach(function(p){
+                const web = s[p.source] === 'web';
+                const show = web ? (s.enabled && s[p.flag] && (u[p.id] || {}).authState !== 'needs_login') : !!s[p.webData];
+                const row = document.querySelector('[data-acct="' + p.id + '"]');
+                row.firstElementChild.textContent = web ? p.name : p.name + '（WEB 方式のログイン情報が残っています）';
+                row.style.display = show ? '' : 'none';
+                acct = acct || show;
+            });
+            $('aiAcctCard').style.display = acct ? '' : 'none';
         }
+        // 取得方式を選べるサービス。help は CLI 方式で取得できないときの対処（利用者がすることが違うので、理由ごとに出す）
+        const AI_SOURCES = [
+            { id: 'claude', name: 'Claude', flag: 'claudeEnabled', source: 'claudeSource', webData: 'claudeWebData', cliPath: 'claudeCliPath', help: {
+                not_installed: 'Claude Code が見つかりません。インストールして、ターミナルで claude を起動し、ログインしてください。',
+                outdated: 'Claude Code が古く、使用量を取得できません。ターミナルで claude update を実行してください（WinGet や npm で入れた場合は、そちらで更新します）。',
+                not_logged_in: 'Claude Code が未ログインです。ターミナルで claude を起動し、/login でログインしてください。',
+                no_plan: 'Claude Code が API キーで動いているため、プランの使用枠がありません。',
+                unsupported: 'Claude Code の応答に使用率がありませんでした。Claude Code を更新しても直らないときは、WEB 方式を使ってください。'
+            } },
+            { id: 'codex', name: 'Codex', flag: 'codexEnabled', source: 'codexSource', webData: 'codexWebData', cliPath: 'codexCliPath', help: {
+                not_installed: 'Codex CLI が見つかりません。インストールして、ターミナルで codex login を実行してください。デスクトップアプリとは別に必要です。',
+                outdated: 'Codex CLI が古く、使用量を取得できません。インストールした方法（npm など）で更新してください。',
+                not_logged_in: 'Codex CLI が未ログインです。ターミナルで codex login を実行し、ChatGPT のアカウントでログインしてください。',
+                no_plan: 'Codex CLI が API キーで動いているため、プランの使用枠がありません。',
+                unsupported: 'Codex CLI の応答に使用率がありませんでした。Codex CLI を更新しても直らないときは、WEB 方式を使ってください。'
+            } }
+        ];
+        function sourceCard(id){ return document.querySelector('[data-src-card="' + id + '"]'); }
+        function renderSource(p, s, x){
+            const card = sourceCard(p.id), web = s[p.source] === 'web';
+            const q = function(sel){ return card.querySelector(sel); };
+            card.style.display = s[p.flag] ? '' : 'none';
+            card.querySelectorAll('.opt').forEach(function(b){ b.classList.toggle('active', b.dataset.value === s[p.source]); });
+            q('.src-web').style.display = web ? '' : 'none';
+            q('.src-cli').style.display = web ? 'none' : '';
+            const own = x.source === 'cli' ? x : {};
+            let text;
+            if (!s.enabled) text = '「AI 使用量を表示して取得する」を ON にすると確認します。';
+            else if (aiChecking[p.id]) text = '確認しています…';
+            else if (own.authState === 'ok') text = '取得できています（' + (own.subscriptionType ? own.subscriptionType + '、' : '') + new Date(own.updatedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + '）' + (own.lastError ? '。直近の取得は失敗したので、前回の値を表示しています。' : '');
+            else if (own.authState === 'unavailable') text = p.help[own.reason] || p.help.unsupported;
+            else if (own.authState === 'network_error') text = '取得失敗: ' + (own.lastError || '');
+            else text = '確認しています…';
+            q('.cli-state').textContent = text;
+            q('.cli-state').classList.toggle('state-on', !!s.enabled && !aiChecking[p.id] && own.authState === 'ok' && !own.lastError);
+            q('.cli-check').disabled = !s.enabled || !!aiChecking[p.id];
+            q('.path').textContent = s[p.cliPath] || '';
+        }
+        const aiChecking = {}; // 「確認」を押して、応答を待っているサービス
+        AI_SOURCES.forEach(function(p){
+            const card = sourceCard(p.id);
+            card.querySelector('.opts').addEventListener('click', function(e){
+                const b = e.target.closest('.opt'); if (!b) return;
+                const o = {}; o[p.source] = b.dataset.value;
+                aiSetOption(o);
+            });
+            card.querySelector('.cli-check').addEventListener('click', async function(){
+                touch();
+                aiChecking[p.id] = true;
+                renderAI();
+                try { await aiPost('/api/ai/refresh?provider=' + p.id); } catch (e) {}
+                await loadAI();
+                aiChecking[p.id] = false;
+                renderAI();
+            });
+        });
+        // 切り替えた直後の結果や、開いたまま CLI でログインしたときの変化を出す
+        setInterval(async function(){
+            const s = ai.settings;
+            if (document.hidden || !s || !s.enabled || !AI_SOURCES.some(function(p){ return s[p.flag] && s[p.source] !== 'web'; })) return;
+            const u = await fetchJSON('/api/ai/usage');
+            if (u) { ai.usage = u; renderAI(); }
+        }, 5000);
         [['optAIEnabled', 'enabled'], ['optAIClaude', 'claudeEnabled'], ['optAICodex', 'codexEnabled'],
          ['optAINotifyUsage', 'notifyUsage'], ['optAINotifyOverage', 'notifyOverage'], ['optAINotifyStatus', 'notifyStatus']].forEach(function(pair){
             $(pair[0]).addEventListener('change', function(){

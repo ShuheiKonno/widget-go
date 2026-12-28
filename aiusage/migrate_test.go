@@ -199,7 +199,12 @@ func TestCreateMigratesBeforeCreatingWebView(t *testing.T) {
 	calls := stubWebView(t)
 	dataRoot, legacy := useDataRoot(t)
 	seedLegacy(t, legacy, "AuthWebView2")
-	withConfig(t, func(c *Settings) { *c = DefaultSettings(); c.Enabled = true; c.CodexEnabled = false })
+	withConfig(t, func(c *Settings) {
+		*c = DefaultSettings()
+		c.Enabled = true
+		c.CodexEnabled = false
+		c.ClaudeSource = sourceWeb
+	})
 
 	claudeView.sync(snapshotConfig())
 
