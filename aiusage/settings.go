@@ -12,6 +12,12 @@ type Settings struct {
 	Enabled       bool `json:"enabled"`
 	ClaudeEnabled bool `json:"claudeEnabled"`
 	CodexEnabled  bool `json:"codexEnabled"`
+	// ClaudeSource は Claude の使用量の取得方式。"cli"（既定: インストール済みの Claude Code）|
+	// "web"（claude.ai のログインセッション）。
+	ClaudeSource string `json:"claudeSource"`
+	// CodexSource は Codex の取得方式。"cli"（既定: インストール済みの Codex CLI）|
+	// "web"（chatgpt.com のログインセッション）。
+	CodexSource string `json:"codexSource"`
 	// TrayProvider はトレイに出すプロバイダー "claude" | "codex"（D9。旧 ActiveProvider の後継）。
 	TrayProvider     string `json:"trayProvider"`
 	NotifyUsage      bool   `json:"notifyUsage"`
@@ -75,6 +81,8 @@ func DefaultSettings() Settings {
 		Enabled:           false,
 		ClaudeEnabled:     true,
 		CodexEnabled:      true,
+		ClaudeSource:      sourceCLI,
+		CodexSource:       sourceCLI,
 		TrayProvider:      "claude",
 		NotifyUsage:       true,
 		NotifyOverage:     true,
@@ -100,8 +108,27 @@ func NormalizeSettings(s Settings) Settings {
 	s.OverageTipFormat = normalizeOverageTipFormat(s.OverageTipFormat)
 	s.CompactDisplay = normalizeCompactDisplay(s.CompactDisplay)
 	s.CompactRotateSeconds = normalizeRotateSeconds(s.CompactRotateSeconds)
+	if s.ClaudeSource != sourceWeb {
+		s.ClaudeSource = sourceCLI
+	}
+	if s.CodexSource != sourceWeb {
+		s.CodexSource = sourceCLI
+	}
 	s.ClaudeEnabled, s.CodexEnabled, s.TrayProvider = normalizeProviderSelection(
 		s.ClaudeEnabled, s.CodexEnabled, s.TrayProvider)
+	return s
+}
+
+// MigrateSources は、方式を選べなかった旧バージョンの設定（ClaudeSource / CodexSource が空）に方式を入れる。
+// 使っていた人は従来の WEB 方式のまま、使っていなかった人は既定の方式にする。
+// NormalizeSettings より前に呼ぶこと。
+func MigrateSources(s Settings) Settings {
+	if s.ClaudeSource == "" && s.Enabled && s.ClaudeEnabled {
+		s.ClaudeSource = sourceWeb
+	}
+	if s.CodexSource == "" && s.Enabled && s.CodexEnabled {
+		s.CodexSource = sourceWeb
+	}
 	return s
 }
 

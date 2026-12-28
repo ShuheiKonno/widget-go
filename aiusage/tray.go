@@ -93,6 +93,22 @@ func trayTooltipForError(name string, snap UsageSnapshot) string {
 		return name + " モニター — 未ログイン\n右クリック → ログイン"
 	case "network_error":
 		return name + " モニター — 取得失敗\n" + truncateString(snap.LastError, 80)
+	case "unavailable":
+		cli := "Claude Code"
+		if snap.Provider == "codex" {
+			cli = "Codex CLI"
+		}
+		switch snap.Reason {
+		case cliNotInstalled:
+			return name + " モニター — " + cli + " が見つかりません"
+		case cliOutdated:
+			return name + " モニター — " + cli + " の更新が必要です"
+		case cliNotLoggedIn:
+			return name + " モニター — " + cli + " が未ログインです"
+		case cliNoPlan:
+			return name + " モニター — プランの使用枠がありません"
+		}
+		return name + " モニター — 使用率を取得できません"
 	case "init":
 		return name + " モニター — 取得中…"
 	}

@@ -1,8 +1,7 @@
 package aiusage
 
 import (
-	"fmt"
-	"os"
+	"context"
 	"sync"
 	"time"
 )
@@ -32,20 +31,21 @@ type UsageSnapshot struct {
 	DisplayName      string   `json:"displayName"`
 	SubscriptionType string   `json:"subscriptionType"`
 	Provider         string   `json:"provider,omitempty"`
+	Source           string   `json:"source,omitempty"` // 取得方式（sourceCLI / sourceWeb）
 	CreditBalance    *float64 `json:"creditBalance,omitempty"`
 
-	// AuthState: "ok" | "needs_login" | "network_error" | "init"
+	// AuthState: "ok" | "needs_login" | "network_error" | "init" | "unavailable"
 	// "needs_login" は Cookie が無い／失効で、補助 WebView を可視化して利用者に
 	// ログインさせる必要がある状態。
+	// "unavailable" は CLI 方式で、利用者が何かしないと取得できない状態（理由は Reason）。
 	AuthState string    `json:"authState"`
 	LastError string    `json:"lastError,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt"`
+
+	Reason string `json:"reason,omitempty"` // cli.go の cliNotInstalled など
 }
 
 var (
-	usageMu     sync.RWMutex
-	cachedUsage UsageSnapshot
-
 	// usageIntervalReset は設定変更時に収集ループの ticker を張り直す合図。
 	// バッファ 1 のためノンブロッキング送信でよい（連続変更は最新値で 1 回 Reset されれば十分）。
 	usageIntervalReset = make(chan struct{}, 1)
@@ -68,29 +68,53 @@ func applyUsagePollInterval() {
 	}
 }
 
-// refreshUsage は Claude 用の補助 WebView に取得を依頼し、完了まで待つ。
+// refreshUsage は Claude の使用量を更新する。WEB 方式では補助 WebView に取得を依頼し、
+// CLI 方式では公式の CLI に聞く。どちらも完了まで待つ。
 // UI スレッドから同期で呼ばないこと（authView.refresh を参照）。
-func refreshUsage(reason refreshReason) { claudeView.refresh(reason) }
+func refreshUsage(reason refreshReason) { refreshVia(claudeCLI, claudeView, reason) }
 
 // refreshCodexUsage は Codex 用。
-func refreshCodexUsage(reason refreshReason) { codexView.refresh(reason) }
+func refreshCodexUsage(reason refreshReason) { refreshVia(codexCLI, codexView, reason) }
 
-// updateUsageError は AuthState とエラー文字列を更新する。
-// UpdatedAt は触らない（最終成功フェッチ時刻を保持）。
+func refreshVia(cli *cliSource, web *authView, reason refreshReason) {
+	if viaCLI(snapshotConfig(), cli.usage.provider) {
+		cli.refresh(reason)
+		return
+	}
+	web.refresh(reason)
+}
+
+// publishClaudeSnapshot は Claude の使用量を反映し、通知する。捨てたときは false（usageCache.publish）。
+func publishClaudeSnapshot(ctx context.Context, snap UsageSnapshot) bool {
+	if !claudeUsage.publish(ctx, snap) {
+		return false
+	}
+	// 5 時間枠が欠けているときに渡すと、0% に戻ったとみなして通知済みの記録が消える。
+	if snap.Source == sourceWeb || snap.FiveHour.ResetsAt != nil {
+		handleUsageNotification(snap)
+	}
+	handleOverageNotification(snap)
+	return true
+}
+
+func publishCodexSnapshot(ctx context.Context, snap UsageSnapshot) bool {
+	if !codexUsage.publish(ctx, snap) {
+		return false
+	}
+	handleCodexUsageNotification(snap)
+	return true
+}
+
+// updateUsageError / updateCodexUsageError は WEB 方式のエラー。
 func updateUsageError(state, msg string) {
-	usageMu.Lock()
-	cachedUsage.AuthState = state
-	cachedUsage.LastError = msg
-	usageMu.Unlock()
-	fmt.Fprintln(os.Stderr, "[usage]", state, msg)
-	notifyChanged()
+	claudeUsage.setError(context.Background(), sourceWeb, state, msg)
+}
+func updateCodexUsageError(state, msg string) {
+	codexUsage.setError(context.Background(), sourceWeb, state, msg)
 }
 
-func resetClaudeSnapshot() {
-	usageMu.Lock()
-	cachedUsage = UsageSnapshot{Provider: "claude", AuthState: "init"}
-	usageMu.Unlock()
-}
+func resetClaudeSnapshot() { claudeUsage.reset() }
+func resetCodexSnapshot()  { codexUsage.reset() }
 
 // startCollector はバックグラウンドの定期取得ループを開始する。
 // 定期照会のタイマーはここだけにある（ページ内には置かない。二重に照会しないため）。
@@ -140,11 +164,8 @@ func getAllUsageSnapshots() AllUsageSnapshots {
 	return AllUsageSnapshots{Claude: getUsageSnapshot(), Codex: getCodexUsageSnapshot()}
 }
 
-func getUsageSnapshot() UsageSnapshot {
-	usageMu.RLock()
-	defer usageMu.RUnlock()
-	return cachedUsage
-}
+func getUsageSnapshot() UsageSnapshot      { return claudeUsage.get() }
+func getCodexUsageSnapshot() UsageSnapshot { return codexUsage.get() }
 
 // Start は AI 使用量の機能を始める。メインの goroutine（runtime.LockOSThread 済み）から、
 // メイン WebView の生成後・w.Run() の前に呼ぶ。設定が OFF（既定）のうちは、認証 WebView2 を
@@ -167,5 +188,7 @@ func Apply() {
 		for _, v := range allViews {
 			v.sync(cfg)
 		}
+		claudeCLI.sync(cfg)
+		codexCLI.sync(cfg)
 	})
 }

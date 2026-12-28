@@ -36,7 +36,11 @@ func (s *scriptedView) count() int { s.mu.Lock(); defer s.mu.Unlock(); return s.
 // newScripted は、認証状態を持つ偽のプロバイダーと、その補助ページを作る。
 func newScripted(t *testing.T) (*authView, *scriptedView, *string) {
 	t.Helper()
-	withConfig(t, func(c *Settings) { *c = DefaultSettings(); c.Enabled = true })
+	withConfig(t, func(c *Settings) {
+		*c = DefaultSettings()
+		c.Enabled = true
+		c.ClaudeSource, c.CodexSource = sourceWeb, sourceWeb
+	})
 	state := "init"
 	page := &scriptedView{}
 	v := &authView{inst: page, p: &provider{
@@ -247,7 +251,11 @@ func TestQueuedRefreshRechecksGate(t *testing.T) {
 // 手動更新の HTTP ハンドラも、両方のサービスで待機を守る。
 func TestManualRefreshHandlerHonorsWait(t *testing.T) {
 	stubWebView(t)
-	withConfig(t, func(c *Settings) { *c = DefaultSettings(); c.Enabled = true })
+	withConfig(t, func(c *Settings) {
+		*c = DefaultSettings()
+		c.Enabled = true
+		c.ClaudeSource, c.CodexSource = sourceWeb, sourceWeb
+	})
 	for _, v := range []*authView{claudeView, codexView} {
 		page := &scriptedView{}
 		v.mu.Lock()
@@ -282,7 +290,12 @@ func (b *bindRecorder) Bind(name string, f any) error { b.funcs[name] = f; retur
 func TestBindingsDriveGate(t *testing.T) {
 	stubWebView(t)
 	t.Cleanup(func() { resetClaudeSnapshot(); resetCodexSnapshot() })
-	withConfig(t, func(c *Settings) { *c = DefaultSettings(); c.Enabled = true; c.NotifyUsage = false })
+	withConfig(t, func(c *Settings) {
+		*c = DefaultSettings()
+		c.Enabled = true
+		c.NotifyUsage = false
+		c.ClaudeSource, c.CodexSource = sourceWeb, sourceWeb
+	})
 	for _, c := range []struct {
 		v                              *authView
 		limited, data, login, pageLoad string

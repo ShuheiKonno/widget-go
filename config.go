@@ -442,6 +442,8 @@ func loadConfig() {
 	}
 	// デフォルト値を上書きする形で JSON を読み込む
 	tmp := config
+	// 方式を選べなかった旧バージョンの設定（キーが無い）を見分けるため、これらは既定値を入れずに読む。
+	tmp.AI.ClaudeSource, tmp.AI.CodexSource = "", ""
 	if err := json.Unmarshal(data, &tmp); err != nil {
 		// 構文エラーでは tmp は既定のまま。型の食い違い（手編集の間違いなど）では、残りの項目は読み込まれるので、
 		// それを使う。どちらも、次の保存で上書きされる前に元のファイルを退避する。
@@ -462,7 +464,7 @@ func loadConfig() {
 		}
 	}
 	// 手編集や旧バージョンで範囲外・欠損になった値を安全な値へ矯正する。
-	tmp.AI = aiusage.NormalizeSettings(tmp.AI)
+	tmp.AI = aiusage.NormalizeSettings(aiusage.MigrateSources(tmp.AI))
 	tmp.WorkTimer = normalizeWorkTimer(tmp.WorkTimer)
 	tmp.Pomodoro = normalizePomodoro(tmp.Pomodoro)
 	tmp.Ping = ping.NormalizeConfig(tmp.Ping)

@@ -1,6 +1,7 @@
 package aiusage
 
 import (
+	"errors"
 	"sync"
 	"testing"
 )
@@ -28,6 +29,11 @@ func (h *fakeHost) MutateSettings(f func(*Settings)) { h.mu.Lock(); defer h.mu.U
 
 func init() {
 	host = &fakeHost{s: DefaultSettings()}
+	// テストから本物の CLI を実行しない。
+	findClaudeCLI = func() string { return "" }
+	findCodexCLI = findClaudeCLI
+	runClaudeCLI = func(string, ...string) ([]byte, error) { return nil, errors.New("テストから実行しない") }
+	runCodexCLI = runClaudeCLI
 }
 
 // withConfig は設定を一時的に書き換える（テスト後に復元）。

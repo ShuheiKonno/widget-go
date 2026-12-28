@@ -1,6 +1,7 @@
 package aiusage
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -45,20 +46,15 @@ func applyUsagePayload(p rawClaudeUsagePayload) {
 		DisplayName:      p.DisplayName,
 		SubscriptionType: deriveSubscriptionType(p.Capabilities, p.RateLimitTier),
 		Provider:         "claude",
+		Source:           sourceWeb,
 		AuthState:        "ok",
 		UpdatedAt:        time.Now(),
 	}
 	snap.FiveHour.Label = "5時間"
 	snap.SevenDay.Label = "7日"
-	usageMu.Lock()
-	cachedUsage = snap
-	usageMu.Unlock()
-
 	// ログイン画面を出していた場合は、取得に成功した時点で画面外へ戻す。
 	claudeView.hideLogin()
-	notifyChanged()
-	handleUsageNotification(snap)
-	handleOverageNotification(snap)
+	publishClaudeSnapshot(context.Background(), snap)
 }
 
 func mapClaudeWindow(w *rawClaudeWindow) UsageWindow {
@@ -167,7 +163,7 @@ func init() {
 		script:      authFetcherScript,
 		fetchJS:     "window.__fetchClaudeUsage && window.__fetchClaudeUsage()",
 		loginPos:    [2]int32{200, 100},
-		enabled:     func(c Settings) bool { return c.ClaudeEnabled },
+		enabled:     func(c Settings) bool { return viaWeb(c, "claude") },
 		reportError: updateUsageError,
 		authState:   func() string { return getUsageSnapshot().AuthState },
 		reset:       resetClaudeSnapshot,

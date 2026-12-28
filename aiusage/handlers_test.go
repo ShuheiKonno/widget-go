@@ -190,7 +190,7 @@ func TestSetOptionPartialUpdateAndNormalize(t *testing.T) {
 // ON にすると、有効なプロバイダーぶんの WebView を生成しにいく。OFF のうちは生成しない。
 func TestSetOptionEnabledCreatesViews(t *testing.T) {
 	calls := stubWebView(t)
-	withConfig(t, func(c *Settings) { *c = DefaultSettings() })
+	withConfig(t, func(c *Settings) { *c = DefaultSettings(); c.ClaudeSource, c.CodexSource = sourceWeb, sourceWeb })
 	mux := newTestMux()
 
 	do(mux, http.MethodPost, "/api/ai/setoption", `{"notifyUsage":false}`)
@@ -244,7 +244,11 @@ func TestLogoutWipesDataAndRecreates(t *testing.T) {
 	h.root = root
 	h.mu.Unlock()
 	t.Cleanup(func() { h.mu.Lock(); h.root = prevRoot; h.mu.Unlock() })
-	withConfig(t, func(c *Settings) { *c = DefaultSettings(); c.Enabled = true })
+	withConfig(t, func(c *Settings) {
+		*c = DefaultSettings()
+		c.Enabled = true
+		c.ClaudeSource, c.CodexSource = sourceWeb, sourceWeb
+	})
 
 	dir := claudeView.dataDir()
 	if filepath.Dir(dir) != root {
@@ -266,4 +270,46 @@ func TestLogoutWipesDataAndRecreates(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("ログアウトで認証データが消え、WebView を作り直すはず（生成の呼び出し %d 回）", calls.Load())
+}
+
+// ログアウトで認証データを消している間に方式を往復しても、WebView を作らない（作ると消せなくなる）。
+// 消し終わったら作り直す。
+func TestLogoutBlocksCreate(t *testing.T) {
+	calls := stubWebView(t)
+	useDataRoot(t)
+	withConfig(t, func(c *Settings) {
+		*c = DefaultSettings()
+		c.Enabled, c.CodexEnabled, c.ClaudeSource = true, false, sourceWeb
+	})
+	claudeView.loggingOut.Store(true)
+	Apply()
+	if n := calls.Load(); n != 0 {
+		t.Errorf("消している途中に WebView を作った: %d 回", n)
+	}
+	claudeView.loggingOut.Store(false)
+	claudeView.logout()
+	waitFor(t, "消し終わったら作り直すはず", func() bool { return calls.Load() == 1 && !claudeView.loggingOut.Load() })
+}
+
+// 設定画面の「確認」は、押したサービスだけを取得する。
+func TestRefreshOneProvider(t *testing.T) {
+	stubWebView(t)
+	claude, codex := withCLI(t), withCodexCLI(t)
+	mutateConfig(func(c *Settings) { c.ClaudeEnabled = true })
+	resetClaudeSnapshot()
+	mux := newTestMux()
+	if rec := do(mux, http.MethodPost, "/api/ai/refresh?provider=codex", ""); rec.Code != http.StatusOK || len(codex.calls) == 0 || len(claude.calls) != 0 {
+		t.Errorf("codex だけ: %d、codex = %q、claude = %q", rec.Code, codex.calls, claude.calls)
+	}
+	n := len(codex.calls)
+	if rec := do(mux, http.MethodPost, "/api/ai/refresh?provider=claude", ""); rec.Code != http.StatusOK || claude.usageCalls() != 1 || len(codex.calls) != n {
+		t.Errorf("claude だけ: %d、claude = %q", rec.Code, claude.calls)
+	}
+	if rec := do(mux, http.MethodPost, "/api/ai/refresh?provider=gemini", ""); rec.Code != http.StatusBadRequest {
+		t.Errorf("不明なサービス = %d, want 400", rec.Code)
+	}
+	mutateConfig(func(c *Settings) { c.ClaudeEnabled = false })
+	if rec := do(mux, http.MethodPost, "/api/ai/refresh?provider=claude", ""); rec.Code != http.StatusConflict {
+		t.Errorf("OFF のサービス = %d, want 409", rec.Code)
+	}
 }
